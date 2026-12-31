@@ -1,0 +1,12 @@
+export interface Variant {
+  id: 'kala' | 'rimba' | 'bara'; name: string; blend: string; note: string;
+  bg: string; ink: string; muted: string; accent: string; accentFg: string; metal: string; label: string;
+  scores: [string, number][]; imageUrl?: string; glow: string; shadow: string; rim: string; ritual: string; parts: string[]; bits: [string, string][];
+}
+const s = (a: number, b: number, c: number, d: number): [string, number][] => [['Manis', a], ['Asam', b], ['Rempah', c], ['Soda', d]];
+export const PRICE = { can: 28000, box: 79000 };
+export const variants: Variant[] = [
+  { glow:'#C98A5266',shadow:'rgb(74 40 20/.34)',rim:'#E7B38A',ritual:'Gelas rock, satu es batu besar, kulit jeruk tipis.',parts:['kopi ceri','gula aren','biji kopi sangrai','air soda'],bits:[['Ceri kopi','Manis buah, sedikit anggur'],['Biji sangrai','Pahit bersih, aroma cokelat'],['Gula aren','Karamel dan asap tipis'],['Biji sangrai','Badan yang bulat']], id: 'kala', name: 'KALA', blend: 'Kopi ceri & gula aren', note: 'Diseduh dingin 18 jam. Gelap, bulat, berakhir karamel.', bg: '#5A2E17', ink: '#FFF3E4', muted: '#EBCDB0', accent: '#FFD9A8', accentFg: '#3A1C0C', metal: '#C9A488', label: '#F3E9DC', scores: s(58, 32, 78, 62) },
+  { glow:'#8DCB4E66',shadow:'rgb(24 62 40/.30)',rim:'#C4DDAA',ritual:'Gelas tinggi, es penuh, sebatang serai.',parts:['serai','pandan','jeruk nipis','air soda'],bits:[['Daun pandan','Wangi lembut seperti nasi hangat'],['Jeruk nipis','Asam tajam dan segar'],['Soda halus','Gelembung kecil, renyah'],['Serai','Sitrus hijau di ujung']], id: 'rimba', name: 'RIMBA', blend: 'Serai, pandan & jeruk nipis', note: 'Hijau dan terang, dengan gelembung halus yang renyah.', bg: '#1D5C33', ink: '#F4FCEB', muted: '#CFE6C4', accent: '#D9F26B', accentFg: '#14331F', metal: '#AEBDAF', label: '#173826', scores: s(36, 74, 28, 88) },
+  { glow:'#F0803C66',shadow:'rgb(92 24 24/.30)',rim:'#F0A88C',ritual:'Gelas pendek, es serut, kayu manis pengaduk.',parts:['jahe merah','asam jawa','kayu manis','bunga lawang'],bits:[['Jahe merah','Hangat yang menjalar'],['Kayu manis','Manis kayu, tanpa gula'],['Bunga lawang','Jejak adas yang samar'],['Asam jawa','Asam bulat, sedikit karamel']], id: 'bara', name: 'BARA', blend: 'Jahe merah, asam jawa & kayu manis', note: 'Hangat di tenggorokan, segar di ujung lidah.', bg: '#B3311A', ink: '#FFF4EA', muted: '#FFDCC9', accent: '#FFE2B8', accentFg: '#5A1520', metal: '#D9B3A0', label: '#5A1520', scores: s(44, 66, 82, 70) },
+];
