@@ -1,0 +1,14 @@
+import type { ReactElement } from 'react';
+import type { Variant } from '../data/variants';
+const Svg = (c: ReactElement) => <svg viewBox="0 0 100 100" aria-hidden className="h-full w-full">{c}</svg>;
+const ball = (id: string, a: string, b: string) => <defs><radialGradient id={id} cx=".35" cy=".3" r=".8"><stop stopColor={a} /><stop offset="1" stopColor={b} /></radialGradient></defs>;
+const cherry = Svg(<>{ball('ch', '#E0694F', '#6E1712')}<path d="M50 40Q52 14 70 8" fill="none" stroke="#56602C" strokeWidth="3" /><circle cx="36" cy="62" r="27" fill="url(#ch)" /><circle cx="68" cy="55" r="22" fill="url(#ch)" /><ellipse cx="28" cy="50" rx="6" ry="4" fill="#fff" opacity=".5" /></>);
+const bean = Svg(<>{ball('bn', '#8A5533', '#2A140A')}<ellipse cx="50" cy="50" rx="30" ry="42" fill="url(#bn)" /><path d="M52 11C30 38 72 62 46 89" fill="none" stroke="#1C0C05" strokeWidth="5" strokeLinecap="round" /></>);
+const drop = Svg(<>{ball('dr', '#F5B865', '#8F3F10')}<path d="M50 6C62 34 80 48 80 66a30 30 0 0 1-60 0C20 48 38 34 50 6Z" fill="url(#dr)" opacity=".92" /><ellipse cx="38" cy="64" rx="6" ry="12" fill="#fff" opacity=".45" /></>);
+const leaf = Svg(<><path d="M6 94C20 50 52 18 96 4C82 48 52 80 6 94Z" fill="#2F6B3A" opacity=".88" /><path d="M6 94C36 62 64 34 96 4C70 22 30 52 6 94Z" fill="#6B9E45" opacity=".85" /><path d="M6 94L94 6" stroke="#CFE3A8" strokeWidth="1.2" /></>);
+const lime = Svg(<><circle cx="50" cy="50" r="46" fill="#5E8A1C" /><circle cx="50" cy="50" r="40" fill="#EEF3C8" />{[0, 45, 90, 135, 180, 225, 270, 315].map(a => <path key={a} d="M50 46L37 17Q50 10 63 17Z" fill="#A9CB45" transform={`rotate(${a} 50 50)`} />)}</>);
+const bubble = Svg(<><circle cx="50" cy="50" r="34" fill="#fff" opacity=".3" stroke="#4E7A55" strokeWidth="1.5" /><circle cx="39" cy="38" r="7" fill="#fff" /></>);
+const ginger = Svg(<>{ball('gg', '#F6D79A', '#D58B4C')}<path d="M18 30Q40 4 70 16Q98 34 86 66Q70 96 36 86Q4 68 18 30Z" fill="#A8432A" /><path d="M24 34Q42 12 67 23Q90 38 80 63Q66 87 39 79Q13 64 24 34Z" fill="url(#gg)" /><ellipse cx="52" cy="50" rx="17" ry="15" fill="none" stroke="#B86A38" strokeWidth="1.5" /></>);
+const cinnamon = Svg(<g transform="rotate(-28 50 50)"><rect x="6" y="36" width="82" height="28" rx="6" fill="#8A3F1E" /><path d="M10 43H82M10 55H80" stroke="#B56535" strokeWidth="3" /><ellipse cx="88" cy="50" rx="8" ry="14" fill="#C27C48" /><path d="M89 44a5 7 0 1 0 1 11a2 3 0 1 0-1-6" fill="none" stroke="#5B2510" strokeWidth="2" /></g>);
+const anise = Svg(<>{[0, 45, 90, 135, 180, 225, 270, 315].map(a => <g key={a} transform={`rotate(${a} 50 50)`}><path d="M50 50Q36 30 50 4Q64 30 50 50Z" fill="#6B2A17" /><circle cx="50" cy="27" r="4" fill="#C7854A" /></g>)}</>);
+export const botanicals: Record<Variant['id'], ReactElement[]> = { kala: [cherry, bean, drop, bean], rimba: [leaf, lime, bubble, leaf], bara: [ginger, cinnamon, anise, bubble] };
