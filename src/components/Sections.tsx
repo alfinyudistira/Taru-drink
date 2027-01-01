@@ -17,7 +17,7 @@ import {
 } from '../data/variants';
 import { stockOf } from '../services/club';
 import type { VariantId } from '../types/domain';
-import { canSrc } from '../data/assets';
+import { canSrc, preloadCan } from '../data/assets';
 import { Bit } from './Bit';
 import { BUNDLE_SIZE, priceBreakdown, rp, type Shared } from './Shared';
 
@@ -107,6 +107,7 @@ export function Sections({
   filterCounts.set('fav', fav.length);
   for (const { variant } of variantsWithStock) {
     if (variant.category) {
+  if (variant.category) {
   filterCounts.set(
     variant.category,
     (filterCounts.get(variant.category) ?? 0) + 1
@@ -210,12 +211,10 @@ export function Sections({
   );
 
   const prefetchCan = useCallback((id: VariantId) => {
-    if (prefetchedRef.current.has(id)) return;
-    prefetchedRef.current.add(id);
-    const img = new Image();
-    const src = canSrc(id);
-if (src) img.src = src;
-  }, []);
+  if (prefetchedRef.current.has(id)) return;
+  prefetchedRef.current.add(id);
+  preloadCan(id);
+}, []);
 
   const creamStyle = useMemo(
     () =>
