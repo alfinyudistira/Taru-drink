@@ -410,6 +410,7 @@ export function createOrder(input: CreateOrderInput): Order {
     promoCode: input.promoCode,
     promoDiscount: input.promoDiscount,
     pointsDiscount,
+    pointsUsed,
     bundleSavings: input.bundleSavings,
     shippingFee: input.shippingFee,
     subtotal: input.subtotal,
