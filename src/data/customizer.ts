@@ -188,7 +188,7 @@ export function normalizeCustomization(raw: unknown): DrinkCustomization {
  */
 export function calcCustomUnitPrice(
   customization: DrinkCustomization,
-  basePrice = PRICE.can,
+  basePrice: number = PRICE.can,
 ): number {
   const safe = normalizeCustomization(customization);
 
