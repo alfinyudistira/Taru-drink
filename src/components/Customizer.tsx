@@ -20,6 +20,9 @@ import {
   buildCartKey,
   calcCustomUnitPrice,
   remainingToppingSlots,
+  hasTopping,
+  isToppingFull,
+  toppingCount,
 } from '../data/customizer';
 import type {
   CartItem,
@@ -118,7 +121,7 @@ export function Customizer({
   );
   const lineTotal = unitPrice * qty;
 
-  const maxToppingsReached = custom.toppings.length >= MAX_TOPPINGS;
+  const maxToppingsReached = isToppingFull(custom);
   const slotsLeft = remainingToppingSlots(custom);
   const noteLength = (custom.note ?? '').length;
   const isNoteNearMax = noteLength >= MAX_NOTE_LENGTH - 20;
@@ -305,7 +308,7 @@ export function Customizer({
         <fieldset className="grid gap-2">
           <div className="flex items-center justify-between">
             <legend className="text-xs font-semibold uppercase tracking-wider opacity-80">
-              Topping ({custom.toppings.length}/{MAX_TOPPINGS})
+              Topping ({toppingCount(custom)}/{MAX_TOPPINGS})
               {!maxToppingsReached && slotsLeft <= 1 && (
                 <span className="ml-1 font-normal normal-case opacity-70">
                   · sisa {slotsLeft}
@@ -324,7 +327,7 @@ export function Customizer({
           </div>
           <div className="grid gap-2">
             {TOPPING_OPTIONS.map((opt) => {
-              const selected = custom.toppings.includes(opt.id);
+              const selected = hasTopping(custom, opt.id);
               const disabled = opt.disabled || (!selected && maxToppingsReached);
               return (
                 <button

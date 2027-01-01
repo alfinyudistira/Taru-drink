@@ -3,11 +3,12 @@ import { Minus, Plus, X } from 'lucide-react';
 import { getVariantById } from '../data/variants';
 import { formatCustomizationSummary } from '../data/customizer';
 import { calculateCartTotals, DEFAULT_PROMO_CODES } from '../services/cart';
-import { estimatePointsEarned, getOrderItemsForReorder, isCancellable, nextSuggestedStatus, resetOrdersAndLoyalty, toOrderSummary } from '../services/orders';
+import { estimatePointsEarned, clearOrders, getOrderItemsForReorder, isCancellable, nextSuggestedStatus, resetOrdersAndLoyalty, toOrderSummary } from '../services/orders';
 import type { UseCartResult } from '../hooks/useCart';
 import { useOrders } from '../hooks/useOrders';
 import { totalDiscount, type CartItem, type FulfillmentMethod, type OrderStatus, type PaymentMethod } from '../types/domain';
 import { rp } from './Shared';
+import { hasStorage } from '../services/storage';
 import { Club, Stock } from './Club';
 import { loadCustomer, moveStock, REWARDS, shortage } from '../services/club';
 import { redeemPoints, restorePoints } from '../services/orders';
@@ -30,7 +31,7 @@ interface Props {
 
 export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { active, history, stats, loyalty, create, cancel, advance, markPaid } = useOrders();
+  const { findById, active, history, stats, loyalty, create, cancel, advance, markPaid } = useOrders();
   const [promo, setPromo] = useState('');
   const [usePoints, setUsePoints] = useState(false);
   const [mode, setMode] = useState<FulfillmentMethod>('pickup');
@@ -40,6 +41,7 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
     return { name: c?.name ?? '', phone: c?.phone ?? '', street: c?.address?.street ?? '', city: c?.address?.city ?? '', postalCode: c?.address?.postalCode ?? '' };
   });
   const [rewardId, setRewardId] = useState('');
+  const [lastId, setLastId] = useState('');
 
   useEffect(() => {
     if (ref.current && !ref.current.open) ref.current.showModal();
@@ -86,9 +88,12 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
     cart.clear();
     setPromo('');
     setUsePoints(false);
+    setLastId(res.value.id);
     setTab('orders');
     setToast(`Pesanan simulasi ${res.value.id} dibuat`);
   };
+
+  const last = findById(lastId);
 
   const report = (r: { ok: boolean; error?: string }, ok: string) => setToast(r.ok ? ok : r.error ?? 'Gagal');
 
@@ -104,6 +109,7 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
         </div>
         <p role="status" className="text-sm font-semibold">{toast}</p>
         <p className="text-xs opacity-75">Simulasi: tidak ada pembayaran atau pengiriman. Data hanya tersimpan di browser ini.</p>
+        {!hasStorage() && <p className="text-sm font-semibold">Penyimpanan browser diblokir: data tidak akan tersimpan.</p>}
         <p className="text-sm">Poin: <b>{loyalty.points}</b> · Level {loyalty.tier}</p>
 
         {tab === 'cart' && (cart.items.length === 0 ? <p className="text-sm">Keranjang masih kosong.</p> : (
@@ -121,6 +127,7 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
               </div>
             ))}
 
+            <button type="button" className="text-left text-xs underline" onClick={() => { cart.clear(); setToast('Keranjang dikosongkan'); }}>Kosongkan keranjang</button>
             <input aria-label="Kode promo" placeholder="Kode promo" className={field} value={promo} onChange={(e) => setPromo(e.target.value)} />
             <div className="flex flex-wrap gap-2">
               {DEFAULT_PROMO_CODES.map((p) => (
@@ -165,6 +172,7 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
 
         {tab === 'orders' && (
           <>
+            {last && <p className="text-sm font-semibold">Pesanan terakhirmu: {last.id} · {STATUS[last.status]}</p>}
             <p className="text-xs">{stats.totalOrders} pesanan · {stats.completedOrders} selesai · total belanja {rp(stats.totalSpent)}</p>
             {[...active, ...history].map((o) => {
               const next = nextSuggestedStatus(o);
@@ -197,6 +205,7 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
                 </article>
               );
             })}
+            {history.length > 0 && active.length === 0 && <button type="button" className="text-xs underline" onClick={() => { clearOrders(); setToast('Riwayat dihapus, poin tetap'); }}>Hapus riwayat (poin tetap)</button>}
             {stats.totalOrders > 0 && <button type="button" className="text-xs underline" onClick={() => { resetOrdersAndLoyalty(); setToast('Riwayat dan poin direset'); }}>Reset riwayat & poin</button>}
           </>
         )}

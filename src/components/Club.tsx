@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getVariantById } from '../data/variants';
 import { loadCustomer, loadInventory, loadWishlist, restock, REWARDS, saveCustomer } from '../services/club';
 import { loadLoyalty } from '../services/orders';
+import { clearAllStorage } from '../services/storage';
 import { isLowStock, isOutOfStock } from '../types/domain';
 import { bit } from './Bit';
 import { botanicals, countBotanicals } from './Botanicals';
@@ -50,6 +51,12 @@ export function Club({ setToast }: { setToast: (t: string) => void }) {
         ))}
         <button type="submit" className="cta">Simpan profil</button>
       </form>
+      <button type="button" className="text-xs underline" onClick={() => {
+        if (!window.confirm('Hapus semua data TARU di browser ini? Tidak bisa dibatalkan.')) return;
+        clearAllStorage();
+        try { localStorage.removeItem('taru-box'); localStorage.removeItem('taru-fav'); } catch { /* diblokir */ }
+        window.location.reload();
+      }}>Reset semua data</button>
     </div>
   );
 }

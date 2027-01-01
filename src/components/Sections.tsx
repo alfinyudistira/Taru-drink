@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { Heart, X } from 'lucide-react';
-import { isLowStock, isOutOfStock, variants, type VariantCategory } from '../data/variants';
+import { isAvailable, isLowStock, isOutOfStock, variants, type VariantCategory } from '../data/variants';
 import { stockOf } from '../services/club';
 import type { VariantId } from '../types/domain';
 import { canSrc } from '../data/assets';
@@ -175,13 +175,13 @@ export function Sections({
                     {x.tags?.join(' · ')}
                     {isOutOfStock(x) ? <b className="block">Stok habis</b> : isLowStock(x) && <b className="block">Stok menipis: {x.stock}</b>}
                   </p>
-                  <button type="button" className="mb-2 min-h-11 text-sm underline" disabled={isOutOfStock(x)} onClick={() => customize(x.id)}>Racik sendiri</button>
+                  <button type="button" className="mb-2 min-h-11 text-sm underline" disabled={!isAvailable(x)} onClick={() => customize(x.id)}>Racik sendiri</button>
 
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm">{x.blend}</p>
                     <button
                       type="button"
-                      disabled={isBoxFull || isOutOfStock(x)}
+                      disabled={isBoxFull || !isAvailable(x)}
                       onClick={() => addId(x.id)}
                       className="chip shrink-0 disabled:opacity-40"
                       style={{
