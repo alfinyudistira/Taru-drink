@@ -255,7 +255,7 @@ export class ErrorBoundary extends Component<Props, State> {
           </p>
         )}
 
-        {import.meta.env.DEV && error && (
+        {error && (
           <pre
             id="taru-error-details"
             className="max-w-md overflow-x-auto rounded-xl bg-black/25 px-4 py-2 text-left font-mono text-xs text-accent"
@@ -289,7 +289,7 @@ export class ErrorBoundary extends Component<Props, State> {
           >
             {reloadLoop ? 'Muat ulang paksa' : 'Muat ulang'}
           </button>
-          {import.meta.env.DEV && error && (
+          {error && (
             <button
               type="button"
               onClick={this.handleCopy}
