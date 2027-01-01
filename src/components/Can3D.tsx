@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { useTexture } from '@react-three/drei';
+import { Environment, Lightformer, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import type { MotionValue } from 'framer-motion';
 
@@ -11,6 +11,13 @@ export interface Can3DProps {
   pointerX?: MotionValue<number>;
 }
 
+const FALLBACK_TEX =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+const R = 0.88;
+const BODY_H = 2.88;
+const HALF_H = BODY_H / 2;
+
 function cropBody(tex: THREE.Texture) {
   const t = tex.clone();
   t.needsUpdate = true;
@@ -18,15 +25,15 @@ function cropBody(tex: THREE.Texture) {
   t.wrapS = THREE.ClampToEdgeWrapping;
   t.wrapT = THREE.ClampToEdgeWrapping;
   t.anisotropy = 8;
-  // Ambil hanya bagian badan label (tutup atas & dasar kaleng dari gambar dibuang)
-  t.repeat.set(0.88, 0.66);
-  t.offset.set(0.06, 0.16);
+  // Potong hanya area label berwarna (tutup atas & dasar perak 2D dibuang)
+  t.repeat.set(0.864, 0.70);
+  t.offset.set(0.068, 0.105);
   return t;
 }
 
 function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
   const group = useRef<THREE.Group>(null);
-  const textures = useTexture([frontSrc || 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', backSrc || 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=']);
+  const textures = useTexture([frontSrc || FALLBACK_TEX, backSrc || FALLBACK_TEX]);
 
   const frontTex = textures[0];
   const backTex = textures[1];
@@ -46,114 +53,157 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
     };
   }, [maps]);
 
-  const metalMat = useMemo(
+  // Geometri logam atas (bahu melengkung -> chime -> tutup cekung)
+  const topGeo = useMemo(() => {
+    const pts = [
+      new THREE.Vector2(R, HALF_H - 0.01),
+      new THREE.Vector2(0.865, HALF_H + 0.07),
+      new THREE.Vector2(0.81, HALF_H + 0.19),
+      new THREE.Vector2(0.73, HALF_H + 0.30),
+      new THREE.Vector2(0.71, HALF_H + 0.35),
+      new THREE.Vector2(0.745, HALF_H + 0.40),
+      new THREE.Vector2(0.75, HALF_H + 0.45),
+      new THREE.Vector2(0.72, HALF_H + 0.475),
+      new THREE.Vector2(0.685, HALF_H + 0.45),
+      new THREE.Vector2(0.67, HALF_H + 0.385),
+      new THREE.Vector2(0.635, HALF_H + 0.375),
+      new THREE.Vector2(0.0, HALF_H + 0.375),
+    ];
+    return new THREE.LatheGeometry(pts, 72);
+  }, []);
+
+  // Geometri logam bawah (taper mulus + cekungan dasar)
+  const bottomGeo = useMemo(() => {
+    const pts = [
+      new THREE.Vector2(0.0, -HALF_H - 0.33),
+      new THREE.Vector2(0.46, -HALF_H - 0.31),
+      new THREE.Vector2(0.62, -HALF_H - 0.365),
+      new THREE.Vector2(0.665, -HALF_H - 0.365),
+      new THREE.Vector2(0.72, -HALF_H - 0.30),
+      new THREE.Vector2(0.81, -HALF_H - 0.16),
+      new THREE.Vector2(0.865, -HALF_H - 0.05),
+      new THREE.Vector2(R, -HALF_H + 0.01),
+    ];
+    return new THREE.LatheGeometry(pts, 72);
+  }, []);
+
+  const brushedAluminum = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: '#d8d4cd',
-        metalness: 0.82,
-        roughness: 0.26,
+        color: '#ebeae6',
+        metalness: 0.94,
+        roughness: 0.19,
+        envMapIntensity: 1.35,
       }),
     [],
   );
 
-  const darkMetalMat = useMemo(
+  const rimAluminum = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: '#8b8781',
-        metalness: 0.75,
-        roughness: 0.35,
+        color: '#d4d3cf',
+        metalness: 0.9,
+        roughness: 0.28,
+        envMapIntensity: 1.15,
       }),
     [],
   );
 
-  useFrame((_, delta) => {
+  useEffect(() => {
+    return () => {
+      topGeo.dispose();
+      bottomGeo.dispose();
+      brushedAluminum.dispose();
+      rimAluminum.dispose();
+    };
+  }, [topGeo, bottomGeo, brushedAluminum, rimAluminum]);
+
+  useFrame((state, delta) => {
     if (!group.current) return;
 
+    const dt = Math.min(1, delta * 8);
     // Rotasi Y mengikuti rotY dari Can.tsx (0 = depan, 180 = belakang)
     group.current.rotation.y = -THREE.MathUtils.degToRad(rotY.get());
 
-    // Sedikit tilt X/Z mengikuti pointer agar terasa 3D
+    // Sedikit tilt X/Z mengikuti pointer agar terasa hidup
     const px = pointerX ? pointerX.get() - 0.5 : 0;
     group.current.rotation.x = THREE.MathUtils.lerp(
       group.current.rotation.x,
-      0.06 + px * 0.06,
-      Math.min(1, delta * 8),
+      0.075 + px * 0.05,
+      dt,
     );
     group.current.rotation.z = THREE.MathUtils.lerp(
       group.current.rotation.z,
       px * 0.04,
-      Math.min(1, delta * 8),
+      dt,
     );
+
+    // Gerakan mengambang halus
+    group.current.position.y = Math.sin(state.clock.elapsedTime * 1.4) * 0.035;
   });
 
   if (!maps) return null;
 
-  const R = 0.9;
-  const bodyH = 2.95;
+  const lidY = HALF_H + 0.382;
 
   return (
     <group ref={group}>
-      {/* Setengah silinder depan */}
+      {/* Badan label depan */}
       <mesh>
-        <cylinderGeometry args={[R, R, bodyH, 48, 1, true, -Math.PI / 2, Math.PI]} />
+        <cylinderGeometry args={[R, R, BODY_H, 72, 1, true, -Math.PI / 2, Math.PI]} />
         <meshPhysicalMaterial
           map={maps.front}
-          roughness={0.32}
-          metalness={0.12}
-          clearcoat={0.55}
-          clearcoatRoughness={0.22}
+          roughness={0.26}
+          metalness={0.14}
+          clearcoat={0.78}
+          clearcoatRoughness={0.15}
+          envMapIntensity={0.85}
         />
       </mesh>
 
-      {/* Setengah silinder belakang */}
+      {/* Badan label belakang */}
       <mesh>
-        <cylinderGeometry args={[R, R, bodyH, 48, 1, true, Math.PI / 2, Math.PI]} />
+        <cylinderGeometry args={[R, R, BODY_H, 72, 1, true, Math.PI / 2, Math.PI]} />
         <meshPhysicalMaterial
           map={maps.back}
-          roughness={0.32}
-          metalness={0.12}
-          clearcoat={0.55}
-          clearcoatRoughness={0.22}
+          roughness={0.26}
+          metalness={0.14}
+          clearcoat={0.78}
+          clearcoatRoughness={0.15}
+          envMapIntensity={0.85}
         />
       </mesh>
 
-      {/* Bahu atas logam */}
-      <mesh position={[0, bodyH / 2 + 0.11, 0]} material={metalMat}>
-        <cylinderGeometry args={[0.72, R, 0.22, 48]} />
+      {/* Tutup & bahu atas logam mulus */}
+      <mesh geometry={topGeo} material={brushedAluminum} />
+
+      {/* Dasar bawah logam mulus */}
+      <mesh geometry={bottomGeo} material={brushedAluminum} />
+
+      {/* Cincin lekukan tutup atas */}
+      <mesh position={[0, lidY, 0]} rotation={[-Math.PI / 2, 0, 0]} material={rimAluminum}>
+        <ringGeometry args={[0.56, 0.625, 64]} />
       </mesh>
 
-      {/* Bibir atas logam */}
-      <mesh position={[0, bodyH / 2 + 0.25, 0]} material={metalMat}>
-        <cylinderGeometry args={[0.68, 0.72, 0.08, 48]} />
+      {/* Alur lubang minum */}
+      <mesh position={[0, lidY + 0.004, -0.22]} rotation={[-Math.PI / 2, 0, 0]} material={rimAluminum}>
+        <circleGeometry args={[0.17, 32]} />
       </mesh>
 
-      {/* Lekukan tutup atas */}
-      <mesh
-        position={[0, bodyH / 2 + 0.295, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        material={darkMetalMat}
-      >
-        <ringGeometry args={[0.32, 0.52, 48]} />
+      {/* Paku keling pull-tab */}
+      <mesh position={[0, lidY + 0.015, 0.02]} material={brushedAluminum}>
+        <cylinderGeometry args={[0.045, 0.055, 0.03, 24]} />
       </mesh>
 
-      {/* Tarikan/pull tab kecil di tutup */}
-      <mesh
-        position={[0, bodyH / 2 + 0.305, 0.04]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        material={darkMetalMat}
-      >
-        <ringGeometry args={[0.1, 0.2, 32]} />
-      </mesh>
-
-      {/* Dasar bawah logam */}
-      <mesh position={[0, -bodyH / 2 - 0.12, 0]} material={metalMat}>
-        <cylinderGeometry args={[R, 0.74, 0.24, 48]} />
-      </mesh>
-
-      {/* Bibir dasar bawah */}
-      <mesh position={[0, -bodyH / 2 - 0.27, 0]} material={metalMat}>
-        <cylinderGeometry args={[0.74, 0.68, 0.06, 48]} />
-      </mesh>
+      {/* Pull-tab 3D */}
+      <group position={[0, lidY + 0.022, 0.14]}>
+        <mesh rotation={[Math.PI / 2, 0, 0]} material={brushedAluminum}>
+          <torusGeometry args={[0.11, 0.022, 16, 36]} />
+        </mesh>
+        <mesh position={[0, 0, -0.11]} material={brushedAluminum}>
+          <boxGeometry args={[0.15, 0.022, 0.18]} />
+        </mesh>
+      </group>
     </group>
   );
 }
@@ -163,14 +213,58 @@ export default function Can3D(props: Can3DProps) {
     <div className="h-full w-full">
       <Canvas
         dpr={[1, 2]}
-        camera={{ position: [0, 0.35, 5.8], fov: 35 }}
-        gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
+        camera={{ position: [0, 0.35, 6.2], fov: 32 }}
+        gl={{
+          alpha: true,
+          antialias: true,
+          powerPreference: 'high-performance',
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.08,
+          outputColorSpace: THREE.SRGBColorSpace,
+        }}
         style={{ background: 'transparent', width: '100%', height: '100%' }}
       >
-        <ambientLight intensity={1.15} />
-        <directionalLight position={[4, 7, 6]} intensity={2.2} />
-        <directionalLight position={[-5, 3, 4]} intensity={1.1} color="#ffd9a8" />
-        <directionalLight position={[0, -4, -4]} intensity={0.6} color="#8a5a3a" />
+        {/* Pencahayaan studio */}
+        <ambientLight intensity={0.45} />
+        <directionalLight position={[5, 8, 6]} intensity={1.9} color="#fffaf0" />
+        <directionalLight position={[-6, 3, 4]} intensity={0.95} color="#ffd8b0" />
+        <directionalLight position={[0, -3, -6]} intensity={0.65} color="#fff2e0" />
+
+        {/* Environment studio prosedural (tanpa file HDR eksternal) */}
+        <Environment resolution={256} frames={1}>
+          <Lightformer
+            form="rect"
+            intensity={3.5}
+            color="#ffffff"
+            scale={[2.5, 10, 1]}
+            position={[4, 2, 4]}
+            target={[0, 0, 0]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={2.2}
+            color="#ffe6c8"
+            scale={[3, 8, 1]}
+            position={[-4, 1, 3]}
+            target={[0, 0, 0]}
+          />
+          <Lightformer
+            form="ring"
+            intensity={2.4}
+            color="#ffffff"
+            scale={6}
+            position={[0, 6, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.6}
+            color="#ffffff"
+            scale={[4, 10, 1]}
+            position={[0, 0, -5]}
+            target={[0, 0, 0]}
+          />
+        </Environment>
 
         <Suspense fallback={null}>
           <CanModel {...props} />
