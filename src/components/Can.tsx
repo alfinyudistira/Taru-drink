@@ -175,7 +175,7 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
     const sheenX = useTransform(rotY, [0, 180], ['0%', '100%']);
     const sheenOpacity = useTransform(rotY, [0, 45, 90, 135, 180], [0, 0.34, 0.14, 0.34, 0]);
     const pointerSheenX = useTransform(pointerX, [0, 1], ['100%', '0%']);
-    const pointerSheenOpacity = useTransform(rotY, [0, 90, 180], [0.16, 0.04, 0.16]);
+    const pointerSheenOpacity = useTransform(rotY, [0, 90, 180], [0, 0.04, 0]);
 
     // ---- Flip animation ----
     const lastSideRef = useRef<'front' | 'back'>('front');
