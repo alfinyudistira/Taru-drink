@@ -1,13 +1,29 @@
-import { useCallback, useMemo, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { MotionConfig, motion } from 'framer-motion';
-import { Heart, X } from 'lucide-react';
-import { isAvailable, isLowStock, isOutOfStock, variants, type VariantCategory } from '../data/variants';
+import { ChevronLeft, ChevronRight, Heart, X } from 'lucide-react';
+import {
+  isAvailable,
+  isLowStock,
+  isOutOfStock,
+  variants,
+  type VariantCategory,
+} from '../data/variants';
 import { stockOf } from '../services/club';
 import type { VariantId } from '../types/domain';
 import { canSrc } from '../data/assets';
 import { Bit } from './Bit';
 import { BUNDLE_SIZE, priceBreakdown, rp, type Shared } from './Shared';
 
+/* ============================================================
+   Constants
+   ============================================================ */
 const STEPS: readonly (readonly [title: string, desc: string])[] = [
   ['Seleksi botani', 'Kopi ceri, daun, dan rimpang dipilih saat aromanya penuh.'],
   ['Seduh dingin', 'Hingga 18 jam di suhu rendah, supaya rasa keluar pelan tanpa getir.'],
@@ -15,11 +31,22 @@ const STEPS: readonly (readonly [title: string, desc: string])[] = [
 ];
 
 const FILTERS: readonly (readonly [VariantCategory | 'all' | 'fav', string])[] = [
-  ['all', 'Semua'], ['botanical-coffee', 'Kopi'], ['citrus-herbal', 'Sitrus & herbal'], ['spiced-root', 'Rempah'], ['fav', 'Favorit'],
+  ['all', 'Semua'],
+  ['botanical-coffee', 'Kopi'],
+  ['citrus-herbal', 'Sitrus & herbal'],
+  ['spiced-root', 'Rempah'],
+  ['fav', 'Favorit'],
 ];
+
 const SLOTS = Array.from({ length: BUNDLE_SIZE }, (_, i) => i);
 const VARIANT_BY_ID = new Map(variants.map((v) => [v.id, v] as const));
 
+const UNDO_WINDOW_MS = 6_000;
+const ANNOUNCE_DEBOUNCE_MS = 320;
+
+/* ============================================================
+   Helpers
+   ============================================================ */
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -31,12 +58,18 @@ function scrollToHero() {
   window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
 }
 
+/* ============================================================
+   Props
+   ============================================================ */
 export interface SectionsProps extends Shared {
   about: () => void;
   customize: (id: VariantId) => void;
   orderBox: () => void;
 }
 
+/* ============================================================
+   Component
+   ============================================================ */
 export function Sections({
   box,
   setBox,
@@ -51,8 +84,57 @@ export function Sections({
   orderBox,
 }: SectionsProps) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>('all');
+  const [announcement, setAnnouncement] = useState('');
+  const [recentlyRemoved, setRecentlyRemoved] = useState<{
+    id: VariantId;
+    index: number;
+  } | null>(null);
+
+  const undoTimeoutRef = useRef<number | undefined>(undefined);
+  const prefetchedRef = useRef<Set<string>>(new Set());
+
   const v = variants[current] ?? variants[0];
   const breakdown = useMemo(() => priceBreakdown(box.length), [box.length]);
+
+  // Selalu baca stok terbaru tiap render agar sinkron dengan checkout & restock
+  const variantsWithStock = variants.map((base, originalIndex) => ({
+    variant: { ...base, stock: stockOf(base.id) },
+    originalIndex,
+  }));
+
+  const filterCounts = new Map<string, number>();
+  filterCounts.set('all', variantsWithStock.length);
+  filterCounts.set('fav', fav.length);
+  for (const { variant } of variantsWithStock) {
+    filterCounts.set(variant.category, (filterCounts.get(variant.category) ?? 0) + 1);
+  }
+
+  const visibleVariants = variantsWithStock.filter(({ variant }) => {
+    if (filter === 'fav') return fav.includes(variant.id);
+    if (filter === 'all') return true;
+    return variant.category === filter;
+  });
+
+  // Live announcement untuk screen reader (debounced)
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const count = visibleVariants.length;
+      if (count === 0) {
+        setAnnouncement('Tidak ada varian yang cocok dengan filter ini.');
+      } else if (count === 1) {
+        setAnnouncement('1 varian ditampilkan.');
+      } else {
+        setAnnouncement(`${count} varian ditampilkan.`);
+      }
+    }, ANNOUNCE_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [visibleVariants.length]);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimeoutRef.current) window.clearTimeout(undoTimeoutRef.current);
+    };
+  }, []);
 
   const toggleFav = useCallback(
     (id: string) => {
@@ -63,13 +145,72 @@ export function Sections({
     [setFav],
   );
 
+  // Side-effect undo dijalankan di luar updater setBox agar aman di React StrictMode
   const removeBoxAt = useCallback(
     (index: number) => {
+      const removed = box[index];
+      if (!removed) return;
+
       setBox((prev) => prev.filter((_, k) => k !== index));
+      setRecentlyRemoved({ id: removed as VariantId, index });
+
+      if (undoTimeoutRef.current) window.clearTimeout(undoTimeoutRef.current);
+      undoTimeoutRef.current = window.setTimeout(() => {
+        setRecentlyRemoved(null);
+        undoTimeoutRef.current = undefined;
+      }, UNDO_WINDOW_MS);
+
       setToast('Item dikeluarkan dari kotak');
     },
-    [setBox, setToast],
+    [box, setBox, setToast],
   );
+
+  const undoRemove = useCallback(() => {
+    if (!recentlyRemoved) return;
+    if (undoTimeoutRef.current) {
+      window.clearTimeout(undoTimeoutRef.current);
+      undoTimeoutRef.current = undefined;
+    }
+
+    if (box.length >= BUNDLE_SIZE) {
+      setRecentlyRemoved(null);
+      setToast('Kotak sudah penuh');
+      return;
+    }
+
+    const { id, index } = recentlyRemoved;
+    setBox((prev) => {
+      const next = [...prev];
+      next.splice(Math.min(index, next.length), 0, id);
+      return next.slice(0, BUNDLE_SIZE);
+    });
+    setRecentlyRemoved(null);
+    setToast('Item dikembalikan');
+  }, [recentlyRemoved, box.length, setBox, setToast]);
+
+  const moveSlot = useCallback(
+    (from: number, to: number) => {
+      setBox((prev) => {
+        if (from < 0 || to < 0 || from >= prev.length || to >= prev.length) return prev;
+        if (from === to) return prev;
+        const next = [...prev];
+        const a = next[from];
+        const b = next[to];
+        if (a === undefined || b === undefined) return prev;
+        next[from] = b;
+        next[to] = a;
+        return next;
+      });
+    },
+    [setBox],
+  );
+
+  const prefetchCan = useCallback((id: VariantId) => {
+    if (prefetchedRef.current.has(id)) return;
+    prefetchedRef.current.add(id);
+    const img = new Image();
+    img.src = canSrc(id);
+  }, []);
 
   const creamStyle = useMemo(
     () =>
@@ -92,6 +233,10 @@ export function Sections({
   return (
     <MotionConfig reducedMotion="user">
       <div className="cream" style={creamStyle}>
+        <p role="status" aria-live="polite" className="sr-only">
+          {announcement}
+        </p>
+
         <svg
           className="drip"
           viewBox="0 0 1200 120"
@@ -105,24 +250,56 @@ export function Sections({
           />
         </svg>
 
+        {/* ============================== VARIAN ============================== */}
         <section id="varian" className="wrap">
           <h2 className="h2 mb-8">Pilih kalengmu</h2>
+
           <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter varian">
             {FILTERS.map(([key, label]) => (
-              <button key={key} type="button" className="chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
+              <button
+                key={key}
+                type="button"
+                className="chip"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+              >
+                {label}
+                <span className="ml-1.5 text-[10px] tabular-nums opacity-70">
+                  {filterCounts.get(key) ?? 0}
+                </span>
+              </button>
             ))}
           </div>
-          {filter === 'fav' && fav.length === 0 && <p className="mb-4 text-sm">Belum ada favorit.</p>}
-          <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 md:grid md:grid-cols-3">
-            {variants.map((base, i) => {
-              const x = { ...base, stock: stockOf(base.id) };
+
+          {visibleVariants.length === 0 && (
+            <div className="mb-4 rounded-2xl border border-dashed border-current/30 p-6 text-center">
+              <p className="text-sm text-[var(--muted)]">
+                {filter === 'fav'
+                  ? 'Belum ada favorit. Ketuk ikon hati pada varian yang kamu suka.'
+                  : 'Tidak ada varian yang cocok dengan filter ini.'}
+              </p>
+              {filter !== 'all' && (
+                <button type="button" onClick={() => setFilter('all')} className="chip mt-3">
+                  Tampilkan semua varian
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 md:grid md:grid-cols-3 md:overflow-visible">
+            {visibleVariants.map(({ variant: x, originalIndex }) => {
               const isFav = fav.includes(x.id);
-              if (filter !== 'all' && (filter === 'fav' ? !isFav : x.category !== filter)) return null;
+              const available = isAvailable(x);
+              const lowStockOnly = isLowStock(x) && !isOutOfStock(x);
+
               return (
                 <article
                   key={x.id}
-                  className="card group w-[78%] shrink-0 snap-center md:w-auto"
+                  className={`card group shrink-0 snap-center md:w-auto ${
+                    visibleVariants.length === 1 ? 'w-full' : 'w-[80%]'
+                  }`}
                   style={{ background: x.bg, color: x.ink }}
+                  onPointerEnter={() => prefetchCan(x.id)}
                 >
                   <div className="flex items-start justify-between">
                     <h3 className="display text-6xl" style={{ color: x.accent }}>
@@ -144,7 +321,7 @@ export function Sections({
                   <button
                     type="button"
                     onClick={() => {
-                      select(i);
+                      select(originalIndex);
                       scrollToHero();
                     }}
                     aria-label={`Lihat ${x.name} di panggung`}
@@ -173,15 +350,35 @@ export function Sections({
 
                   <p className="mb-2 text-xs">
                     {x.tags?.join(' · ')}
-                    {isOutOfStock(x) ? <b className="block">Stok habis</b> : isLowStock(x) && <b className="block">Stok menipis: {x.stock}</b>}
+                    {isOutOfStock(x) ? (
+                      <b className="block">Stok habis</b>
+                    ) : (
+                      lowStockOnly && (
+                        <b className="block">
+                          <span
+                            aria-hidden="true"
+                            className="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-amber-400 align-middle"
+                          />
+                          Stok menipis: {x.stock}
+                        </b>
+                      )
+                    )}
                   </p>
-                  <button type="button" className="mb-2 min-h-11 text-sm underline" disabled={!isAvailable(x)} onClick={() => customize(x.id)}>Racik sendiri</button>
+
+                  <button
+                    type="button"
+                    className="mb-2 min-h-11 text-sm underline disabled:opacity-40"
+                    disabled={!available}
+                    onClick={() => customize(x.id)}
+                  >
+                    Racik sendiri
+                  </button>
 
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm">{x.blend}</p>
                     <button
                       type="button"
-                      disabled={isBoxFull || !isAvailable(x)}
+                      disabled={isBoxFull || !available}
                       onClick={() => addId(x.id)}
                       className="chip shrink-0 disabled:opacity-40"
                       style={{
@@ -190,7 +387,7 @@ export function Sections({
                         borderColor: x.accent,
                       }}
                     >
-                      + Kotak
+                      {available ? '+ Kotak' : 'Habis'}
                     </button>
                   </div>
                 </article>
@@ -199,6 +396,7 @@ export function Sections({
           </div>
         </section>
 
+        {/* ============================== STEPS ============================== */}
         <section className="wrap grid gap-10 lg:grid-cols-[5fr_7fr]">
           <h2 className="h2">
             Diseduh pelan.
@@ -224,6 +422,7 @@ export function Sections({
           </ol>
         </section>
 
+        {/* ============================== ATLAS RASA ============================== */}
         <section id="rasa" className="wrap">
           <h2 className="h2">Atlas rasa</h2>
           <div className="mt-6 flex flex-wrap gap-2">
@@ -281,39 +480,74 @@ export function Sections({
           </div>
         </section>
 
+        {/* ============================== BUNDLE BOX ============================== */}
         <section id="kotak" className="wrap grid items-center gap-10 lg:grid-cols-2">
           <div>
             <h2 className="h2">Rakit kotak tiga kaleng</h2>
             <p className="mt-3 text-[var(--muted)]">
               Campur sesukamu. Kotak isi {BUNDLE_SIZE} lebih hemat.
             </p>
+
+            <div
+              className="mt-6 h-2 overflow-hidden rounded-full bg-current/10"
+              role="progressbar"
+              aria-valuenow={box.length}
+              aria-valuemin={0}
+              aria-valuemax={BUNDLE_SIZE}
+              aria-label={`Kotak terisi ${box.length} dari ${BUNDLE_SIZE}`}
+            >
+              <div
+                className="h-full origin-left rounded-full transition-transform duration-500 ease-out"
+                style={{
+                  transform: `scaleX(${box.length / BUNDLE_SIZE})`,
+                  background: v.bg,
+                }}
+              />
+            </div>
+
             <div className="mt-6 flex flex-wrap gap-2">
-              {variants.map((x) => (
-                <button
-                  key={x.id}
-                  type="button"
-                  disabled={isBoxFull}
-                  onClick={() => addId(x.id)}
-                  className="chip disabled:opacity-40"
-                >
-                  + {x.name}
-                </button>
-              ))}
+              {variantsWithStock.map(({ variant: x }) => {
+                const available = isAvailable(x);
+                return (
+                  <button
+                    key={x.id}
+                    type="button"
+                    disabled={isBoxFull || !available}
+                    onClick={() => addId(x.id)}
+                    className="chip disabled:opacity-40"
+                  >
+                    {available ? `+ ${x.name}` : `${x.name} (habis)`}
+                  </button>
+                );
+              })}
             </div>
           </div>
+
           <div>
+            {recentlyRemoved && (
+              <div
+                className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-current/20 bg-white/45 px-4 py-3 text-sm"
+                role="status"
+              >
+                <span>
+                  Item dikeluarkan.{' '}
+                  <span className="text-[var(--muted)]">Bisa di-undo.</span>
+                </span>
+                <button type="button" onClick={undoRemove} className="chip">
+                  Urungkan
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-3">
               {SLOTS.map((i) => {
                 const id = box[i];
                 const x = id ? VARIANT_BY_ID.get(id as VariantId) : undefined;
                 return x ? (
-                  <motion.button
+                  <motion.div
                     key={`${i}-${x.id}`}
-                    type="button"
                     initial={{ y: -16, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
-                    onClick={() => removeBoxAt(i)}
-                    aria-label={`Keluarkan ${x.name} dari slot ${i + 1}`}
                     className="relative aspect-[1/2]"
                   >
                     <img
@@ -323,8 +557,35 @@ export function Sections({
                       decoding="async"
                       className="can-thumb h-full w-full object-contain"
                     />
-                    <X size={14} className="absolute right-0 top-0" aria-hidden="true" />
-                  </motion.button>
+                    <button
+                      type="button"
+                      onClick={() => removeBoxAt(i)}
+                      aria-label={`Keluarkan ${x.name} dari slot ${i + 1}`}
+                      className="absolute right-0 top-0 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white"
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                    {i > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => moveSlot(i, i - 1)}
+                        aria-label={`Geser ${x.name} ke slot ${i}`}
+                        className="absolute left-0 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white"
+                      >
+                        <ChevronLeft size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                    {i < box.length - 1 && (
+                      <button
+                        type="button"
+                        onClick={() => moveSlot(i, i + 1)}
+                        aria-label={`Geser ${x.name} ke slot ${i + 2}`}
+                        className="absolute right-0 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white"
+                      >
+                        <ChevronRight size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </motion.div>
                 ) : (
                   <div
                     key={i}
@@ -335,11 +596,12 @@ export function Sections({
                 );
               })}
             </div>
+
             <p className="mt-5 flex justify-between gap-2 text-sm sm:text-base">
               <span>
                 {box.length}/{BUNDLE_SIZE} · Estimasi Demo
               </span>
-              <b>{rp(breakdown.total)}</b>
+              <b className="tabular-nums">{rp(breakdown.total)}</b>
             </p>
             {breakdown.savings > 0 && (
               <p className="mt-1 text-right text-xs text-[var(--muted)]">
@@ -357,6 +619,7 @@ export function Sections({
           </div>
         </section>
 
+        {/* ============================== FOOTER ============================== */}
         <footer className="wrap border-t border-current/20 text-sm">
           <p className="font-serif text-[clamp(64px,18vw,240px)] leading-none">TARU</p>
           <p className="mt-6">
