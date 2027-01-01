@@ -1,8 +1,31 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Menu, Package, Redo2, Search, ShoppingBag, Undo2, X } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  AnimatePresence,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+} from 'framer-motion';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Menu,
+  Package,
+  Redo2,
+  Search,
+  ShoppingBag,
+  Undo2,
+  X,
+} from 'lucide-react';
 import Lenis from 'lenis';
-import { PRICE, formatIDR, getVariantById, isOutOfStock, variants } from './data/variants';
+import { PRICE, formatIDR, isOutOfStock, variants } from './data/variants';
+import { canSrc } from './data/assets';
 import { useCart } from './hooks/useCart';
 import { stockOf, syncWishlist } from './services/club';
 import { total as boxTotal } from './components/Shared';
@@ -17,8 +40,14 @@ import { Sections } from './components/Sections';
 import { Modal, type ModalName } from './components/Modals';
 import { Can } from './components/Can';
 
+/* ============================================================
+   Constants
+   ============================================================ */
 const MAX_HISTORY = 20;
 const VALID_IDS = new Set<string>(variants.map((item) => item.id));
+
+const SWIPE_HINT_KEY = 'taru-swipe-hint-seen';
+const SWIPE_HINT_DURATION = 5_000;
 
 const NAV_LINKS: readonly (readonly [label: string, id: string])[] = [
   ['Varian', 'varian'],
@@ -26,11 +55,19 @@ const NAV_LINKS: readonly (readonly [label: string, id: string])[] = [
   ['Rakit Kotak', 'kotak'],
 ] as const;
 
+/* ============================================================
+   Storage helpers
+   ============================================================ */
 const loadBox = (): string[] => {
   try {
     const x = JSON.parse(localStorage.getItem('taru-box') ?? '[]');
     return Array.isArray(x)
-      ? x.filter((item): item is string => typeof item === 'string' && VALID_IDS.has(item)).slice(0, 3)
+      ? x
+          .filter(
+            (item): item is string =>
+              typeof item === 'string' && VALID_IDS.has(item),
+          )
+          .slice(0, 3)
       : [];
   } catch {
     return [];
@@ -41,7 +78,10 @@ const loadFav = (): string[] => {
   try {
     const x = JSON.parse(localStorage.getItem('taru-fav') ?? '[]');
     return Array.isArray(x)
-      ? x.filter((item): item is string => typeof item === 'string' && VALID_IDS.has(item))
+      ? x.filter(
+          (item): item is string =>
+            typeof item === 'string' && VALID_IDS.has(item),
+        )
       : [];
   } catch {
     return [];
@@ -66,18 +106,28 @@ const haptic = (ms = 6) => {
   }
 };
 
+/* ============================================================
+   Box history type
+   ============================================================ */
 interface BoxHistory {
   past: string[][];
   present: string[];
   future: string[][];
 }
 
-export default function App() {
+/* ============================================================
+   AppContent
+   ============================================================ */
+function AppContent() {
   const reduce = !!useReducedMotion();
-  const { layers, push, settle, cancel, go, jump } = useCurtain(variants.length, reduce);
+  const { layers, push, settle, cancel, go, jump } = useCurtain(
+    variants.length,
+    reduce,
+  );
   const top = layers[layers.length - 1];
   const topIndex = top?.i ?? 0;
-  const safeIndex = topIndex >= 0 && topIndex < variants.length ? topIndex : 0;
+  const safeIndex =
+    topIndex >= 0 && topIndex < variants.length ? topIndex : 0;
   const v = variants[safeIndex] ?? variants[0];
 
   const stage = useRef<HTMLElement>(null);
@@ -96,6 +146,10 @@ export default function App() {
     last: number;
   } | null>(null);
   const lenis = useRef<Lenis | null>(null);
+  const storageWarnedRef = useRef(false);
+  const firstAnnounce = useRef(true);
+  /** Fix #3: guard prefetch agar hanya jalan sekali per sesi. */
+  const triggeredRef = useRef(false);
 
   const [history, setHistory] = useState<BoxHistory>(() => ({
     past: [],
@@ -111,21 +165,41 @@ export default function App() {
   const [loading, setLoading] = useState(!reduce);
   const [mobileNav, setMobileNav] = useState(false);
   const [modal, setModal] = useState<ModalName>(null);
-  const [pick, setPick] = useState<{ name: string; note: string; side: number } | null>(null);
+  const [pick, setPick] = useState<{
+    name: string;
+    note: string;
+    side: number;
+  } | null>(null);
   const [announce, setAnnounce] = useState('');
+  const [online, setOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+
+  // First-visit swipe hint
+  const [showSwipeHint, setShowSwipeHint] = useState(() => {
+    try {
+      return !localStorage.getItem(SWIPE_HINT_KEY);
+    } catch {
+      return false;
+    }
+  });
 
   const cart = useCart();
   const [shop, setShop] = useState<ShopTab | null>(null);
   const [racik, setRacik] = useState<VariantId | null>(null);
 
-  // Batasi jumlah di keranjang sesuai stok varian.
+  /* ---------------- Cart capacity ---------------- */
   const fits = (id: VariantId, extra: number) => {
     const stock = stockOf(id);
-    const used = cart.current().filter((i) => i.variantId === id).reduce((n, i) => n + i.qty, 0);
+    const used = cart
+      .current()
+      .filter((i) => i.variantId === id)
+      .reduce((n, i) => n + i.qty, 0);
     if (used + extra <= stock) return true;
     setToast(`Stok ${id.toUpperCase()} tinggal ${stock}`);
     return false;
   };
+
   const addToCart = (item: CartItem) => {
     if (!fits(item.variantId, item.qty)) return false;
     const old = getItemByKey(cart.current(), item.key);
@@ -137,25 +211,35 @@ export default function App() {
     setToast('Masuk keranjang');
     return true;
   };
+
   const setCartQty = (key: string, qty: number) => {
     const item = getItemByKey(cart.current(), key);
-    if (item && (qty < item.qty || fits(item.variantId, qty - item.qty))) cart.setQty(key, qty);
+    if (item && (qty < item.qty || fits(item.variantId, qty - item.qty))) {
+      cart.setQty(key, qty);
+    }
   };
+
   const orderBox = () => {
     const ids = historyRef.current.present as VariantId[];
-    const ok = ids.every((id) => fits(id, ids.filter((x) => x === id).length));
+    const ok = ids.every((id) =>
+      fits(id, ids.filter((x) => x === id).length),
+    );
     if (!ok) return;
     ids.forEach((id) => cart.upsert(createCartItemFromPreset(id)));
     setBox([]);
     setShop('cart');
   };
 
-  useEffect(() => { syncWishlist(fav); }, [fav]);
+  useEffect(() => {
+    syncWishlist(fav);
+  }, [fav]);
 
-  // Tautan langsung: /#rimba membuka varian RIMBA.
+  /* ---------------- Hash-based deep link ---------------- */
   useEffect(() => {
     const open = () => {
-      const i = variants.findIndex((x) => `#${x.id}` === window.location.hash);
+      const i = variants.findIndex(
+        (x) => `#${x.id}` === window.location.hash,
+      );
       if (i >= 0) jump(i);
     };
     open();
@@ -173,21 +257,25 @@ export default function App() {
   }, []);
 
   /* ---------------- Box history (Undo / Redo) ---------------- */
-
-  const setBox: React.Dispatch<React.SetStateAction<string[]>> = useCallback((action) => {
-    setHistory((h) => {
-      const next = typeof action === 'function' ? action(h.present) : action;
-      const safe = next.slice(0, 3);
-      const same =
-        safe.length === h.present.length && safe.every((item, idx) => item === h.present[idx]);
-      if (same) return h;
-      return {
-        past: [...h.past.slice(-(MAX_HISTORY - 1)), h.present],
-        present: safe,
-        future: [],
-      };
-    });
-  }, []);
+  const setBox: React.Dispatch<React.SetStateAction<string[]>> = useCallback(
+    (action) => {
+      setHistory((h) => {
+        const next =
+          typeof action === 'function' ? action(h.present) : action;
+        const safe = next.slice(0, 3);
+        const same =
+          safe.length === h.present.length &&
+          safe.every((item, idx) => item === h.present[idx]);
+        if (same) return h;
+        return {
+          past: [...h.past.slice(-(MAX_HISTORY - 1)), h.present],
+          present: safe,
+          future: [],
+        };
+      });
+    },
+    [],
+  );
 
   const undoBox = useCallback(() => {
     if (historyRef.current.past.length === 0) return;
@@ -218,7 +306,6 @@ export default function App() {
   }, []);
 
   /* ---------------- Preloader (font-aware) ---------------- */
-
   useEffect(() => {
     if (reduce) {
       setLoading(false);
@@ -242,13 +329,120 @@ export default function App() {
     };
   }, [reduce]);
 
-  /* ---------------- Persistence & cross-tab sync ---------------- */
+  /* ---------------- document.title ---------------- */
+  useEffect(() => {
+    if (!v) return;
+    const count = cart.itemCount;
+    const prefix = count > 0 ? `(${count}) ` : '';
+    document.title = `${prefix}${v.name} · TARU`;
+  }, [v, cart.itemCount]);
 
+  /* ---------------- Online/offline toast ---------------- */
+  useEffect(() => {
+    const onOnline = () => {
+      setOnline(true);
+      setToast('Kembali online');
+    };
+    const onOffline = () => {
+      setOnline(false);
+      setToast('Offline — data tetap lokal');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  /* ---------------- Swipe hint auto-dismiss ---------------- */
+  useEffect(() => {
+    if (!showSwipeHint) return;
+    const dismiss = () => {
+      setShowSwipeHint(false);
+      try {
+        localStorage.setItem(SWIPE_HINT_KEY, '1');
+      } catch {
+        /* ignore */
+      }
+    };
+    const timer = window.setTimeout(dismiss, SWIPE_HINT_DURATION);
+    const opts: AddEventListenerOptions = { once: true, passive: true };
+    window.addEventListener('pointerdown', dismiss, opts);
+    window.addEventListener('keydown', dismiss, opts);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', dismiss);
+      window.removeEventListener('keydown', dismiss);
+    };
+  }, [showSwipeHint]);
+
+  /* ---------------- Prefetch other variants (one-time) ----------------
+     Fix #3: triggeredRef di luar effect → tidak re-trigger saat
+     variant berpindah. Dep kosong → jalan sekali per mount.
+     StrictMode double-invoke aman karena triggeredRef guard.
+  ------------------------------------------------------------------- */
+  useEffect(() => {
+    const conn = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
+
+    if (conn?.saveData) return;
+    if (
+      conn?.effectiveType &&
+      /^(slow-2g|2g|3g)$/.test(conn.effectiveType)
+    ) {
+      return;
+    }
+
+    const prefetch = () => {
+      if (triggeredRef.current) return;
+      triggeredRef.current = true;
+
+      const currentId = variants[safeIndex]?.id;
+      for (const variant of variants) {
+        if (variant.id === currentId) continue;
+        const img = new Image();
+        img.src = canSrc(variant.id);
+      }
+    };
+
+    const opts: AddEventListenerOptions = { once: true, passive: true };
+    window.addEventListener('pointerdown', prefetch, opts);
+    window.addEventListener('keydown', prefetch, opts);
+    window.addEventListener('scroll', prefetch, opts);
+
+    let idleId: number | undefined;
+    if (typeof requestIdleCallback === 'function') {
+      idleId = requestIdleCallback(prefetch, { timeout: 5000 });
+    } else {
+      idleId = window.setTimeout(prefetch, 3000);
+    }
+
+    return () => {
+      window.removeEventListener('pointerdown', prefetch);
+      window.removeEventListener('keydown', prefetch);
+      window.removeEventListener('scroll', prefetch);
+      if (idleId !== undefined) {
+        if (typeof cancelIdleCallback === 'function')
+          cancelIdleCallback(idleId);
+        else window.clearTimeout(idleId);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ---------------- Persistence + storage error feedback ---------------- */
   useEffect(() => {
     try {
       localStorage.setItem('taru-fav', JSON.stringify(fav));
     } catch {
-      /* penyimpanan diblokir */
+      if (!storageWarnedRef.current) {
+        storageWarnedRef.current = true;
+        setToast('Penyimpanan browser diblokir — data tidak tersimpan');
+      }
     }
   }, [fav]);
 
@@ -256,10 +450,14 @@ export default function App() {
     try {
       localStorage.setItem('taru-box', JSON.stringify(box));
     } catch {
-      /* penyimpanan diblokir */
+      if (!storageWarnedRef.current) {
+        storageWarnedRef.current = true;
+        setToast('Penyimpanan browser diblokir — data tidak tersimpan');
+      }
     }
   }, [box]);
 
+  /* ---------------- Cross-tab sync ---------------- */
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'taru-fav') {
@@ -278,8 +476,7 @@ export default function App() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  /* ---------------- Smooth scroll (Lenis) ---------------- */
-
+  /* ---------------- Lenis smooth scroll ---------------- */
   useEffect(() => {
     if (reduce) return;
     const l = new Lenis({ autoRaf: true });
@@ -301,7 +498,6 @@ export default function App() {
   }, [modal, mobileNav, shop, racik]);
 
   /* ---------------- Scroll restoration ---------------- */
-
   useEffect(() => {
     if (!('scrollRestoration' in window.history)) return;
     const prev = window.history.scrollRestoration;
@@ -311,21 +507,27 @@ export default function App() {
     };
   }, []);
 
-  /* ---------------- Dynamic theme-color ---------------- */
-
+  /* ---------------- theme-color lifecycle ---------------- */
   useEffect(() => {
     if (!v) return;
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    let meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    const created = !meta;
     if (!meta) {
       meta = document.createElement('meta');
       meta.name = 'theme-color';
       document.head.appendChild(meta);
     }
     meta.content = v.bg;
+    return () => {
+      if (created && meta?.parentNode) {
+        meta.parentNode.removeChild(meta);
+      }
+    };
   }, [v]);
 
   /* ---------------- Pick tooltip + glow ---------------- */
-
   useEffect(() => {
     glow.set((pick?.side ?? 0) * 60);
     if (!pick) return;
@@ -338,7 +540,6 @@ export default function App() {
   }, [safeIndex]);
 
   /* ---------------- Toast auto-dismiss ---------------- */
-
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(''), 2200);
@@ -346,20 +547,20 @@ export default function App() {
   }, [toast]);
 
   /* ---------------- Debounced a11y announcement ---------------- */
-
-  const firstAnnounce = useRef(true);
   useEffect(() => {
     if (!v) return;
     if (firstAnnounce.current) {
       firstAnnounce.current = false;
       return;
     }
-    const t = window.setTimeout(() => setAnnounce(`Varian ${v.name}: ${v.blend}`), 350);
+    const t = window.setTimeout(
+      () => setAnnounce(`Varian ${v.name}: ${v.blend}`),
+      350,
+    );
     return () => clearTimeout(t);
   }, [v]);
 
   /* ---------------- Navigation helpers ---------------- */
-
   const scrollToId = useCallback(
     (id: string) => {
       closeDrawer(false);
@@ -389,7 +590,6 @@ export default function App() {
   selectRef.current = select;
 
   /* ---------------- Geometry measurement ---------------- */
-
   useLayoutEffect(() => {
     const stageEl = stage.current;
     const canEl = can.current;
@@ -397,7 +597,11 @@ export default function App() {
     const measure = () => {
       const s = stageEl.getBoundingClientRect();
       const c = canEl.getBoundingClientRect();
-      geo.current = { w: Math.max(1, s.width), left: c.left - s.left, right: c.right - s.left };
+      geo.current = {
+        w: Math.max(1, s.width),
+        left: c.left - s.left,
+        right: c.right - s.left,
+      };
     };
     measure();
     const o = new ResizeObserver(measure);
@@ -407,7 +611,6 @@ export default function App() {
   }, []);
 
   /* ---------------- Keyboard + wheel ---------------- */
-
   useEffect(() => {
     let sum = 0;
     let locked = false;
@@ -427,6 +630,13 @@ export default function App() {
 
       if (isEditableTarget(e.target)) return;
 
+      // `?` shortcut → about modal
+      if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setModal('about');
+        return;
+      }
+
       // Undo / Redo kotak
       if ((e.metaKey || e.ctrlKey) && !e.altKey) {
         const lower = e.key.toLowerCase();
@@ -442,9 +652,13 @@ export default function App() {
         }
       }
 
-      // Jangan bajak shortcut browser (Ctrl+1/2/3, Alt+Arrow, dll.)
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.repeat || document.querySelector('dialog[open]') || mobileNav) return;
+      if (
+        e.repeat ||
+        document.querySelector('dialog[open]') ||
+        mobileNav
+      )
+        return;
 
       const r = stage.current?.getBoundingClientRect();
       const heroVisible = r ? r.bottom > window.innerHeight * 0.5 : false;
@@ -485,7 +699,6 @@ export default function App() {
   }, [closeDrawer, go, mobileNav, modal, redoBox, undoBox]);
 
   /* ---------------- Focus trap untuk drawer ---------------- */
-
   useEffect(() => {
     if (!mobileNav) return;
     const drawer = drawerRef.current;
@@ -496,7 +709,11 @@ export default function App() {
         drawer.querySelectorAll<HTMLElement>(
           'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
         ),
-      ).filter((el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true');
+      ).filter(
+        (el) =>
+          !el.hasAttribute('disabled') &&
+          el.getAttribute('aria-hidden') !== 'true',
+      );
 
     getFocusables()[0]?.focus();
 
@@ -525,10 +742,20 @@ export default function App() {
   }, [mobileNav]);
 
   /* ---------------- Pointer (drag) handlers ---------------- */
-
   const down = (e: React.PointerEvent) => {
-    if (!e.isPrimary || e.button || (e.target as Element).closest('button,a,[data-bot]')) return;
-    drag.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: 0, last: e.clientX };
+    if (
+      !e.isPrimary ||
+      e.button ||
+      (e.target as Element).closest('button,a,[data-bot]')
+    )
+      return;
+    drag.current = {
+      x: e.clientX,
+      y: e.clientY,
+      t: e.timeStamp,
+      v: 0,
+      last: e.clientX,
+    };
   };
 
   const move = (e: React.PointerEvent) => {
@@ -566,9 +793,15 @@ export default function App() {
       const p = d.l.p.get();
       const speed = -d.v * d.l.dir;
       const idle = e.timeStamp - d.t > 90 ? 0 : speed;
-      if (e.type !== 'pointercancel' && (idle > 0.4 || (p > 0.3 && idle > -0.2))) {
+      if (
+        e.type !== 'pointercancel' &&
+        (idle > 0.4 || (p > 0.3 && idle > -0.2))
+      ) {
         haptic(6);
-        settle(d.l, (Math.max(0, idle) * 1000) / Math.max(1, geo.current.w));
+        settle(
+          d.l,
+          (Math.max(0, idle) * 1000) / Math.max(1, geo.current.w),
+        );
       } else {
         cancel(d.l);
       }
@@ -580,7 +813,6 @@ export default function App() {
   };
 
   /* ---------------- Add to box ---------------- */
-
   const addId = useCallback(
     (id: string) => {
       const current = historyRef.current.present;
@@ -590,14 +822,28 @@ export default function App() {
       }
       haptic(4);
       setBox((prev) => (prev.length >= 3 ? prev : [...prev, id]));
-      setToast(`${id.toUpperCase()} masuk kotak (${Math.min(current.length + 1, 3)}/3)`);
+      setToast(
+        `${id.toUpperCase()} masuk kotak (${Math.min(
+          current.length + 1,
+          3,
+        )}/3)`,
+      );
     },
     [setBox],
   );
 
   if (!v) return null;
 
-  const shared = { box, setBox, addId, fav, setFav, select, current: safeIndex, setToast };
+  const shared = {
+    box,
+    setBox,
+    addId,
+    fav,
+    setFav,
+    select,
+    current: safeIndex,
+    setToast,
+  };
 
   const vars = {
     '--ink': v.ink,
@@ -610,8 +856,18 @@ export default function App() {
   const canUndo = history.past.length > 0;
   const canRedo = history.future.length > 0;
 
+  /** Fix #4b: compute out-of-stock sekali untuk dua tombol. */
+  const outOfStock = isOutOfStock({ ...v, stock: stockOf(v.id) });
+  const canAddToBox = !outOfStock;
+
   return (
-    <div style={vars} data-variant={v.id} className="text-ink">
+    <div
+      style={vars}
+      data-variant={v.id}
+      data-online={online}
+      aria-busy={loading || undefined}
+      className="text-ink"
+    >
       {/* Skip link */}
       <a
         href="#main-stage"
@@ -620,14 +876,14 @@ export default function App() {
         Lewati ke konten utama
       </a>
 
-      {/* Announcement untuk screen reader (debounced) */}
+      {/* Announcement */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announce}
       </div>
 
-      {/* Hint keyboard (sr-only) */}
       <p className="sr-only">
-        Gunakan panah kiri dan kanan, atau tombol 1, 2, 3 untuk berpindah varian.
+        Gunakan panah kiri dan kanan, atau tombol 1, 2, 3 untuk berpindah
+        varian. Tekan tanda tanya untuk membuka tentang.
       </p>
 
       {/* Preloader */}
@@ -644,7 +900,9 @@ export default function App() {
             <div className="h-px w-40 overflow-hidden bg-current/15">
               <div className="load h-full bg-current" />
             </div>
-            <small className="text-[11px] text-[#5E463A]">An interactive study · alvyxr</small>
+            <small className="text-[11px] text-[#5E463A]">
+              An interactive study · alvyxr
+            </small>
           </motion.div>
         )}
       </AnimatePresence>
@@ -660,7 +918,10 @@ export default function App() {
               lenis.current.start();
               lenis.current.scrollTo(0);
             } else {
-              window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+              window.scrollTo({
+                top: 0,
+                behavior: reduce ? 'auto' : 'smooth',
+              });
             }
           }}
           className="font-serif text-2xl tracking-[.18em]"
@@ -668,7 +929,10 @@ export default function App() {
           TARU
         </a>
 
-        <nav aria-label="Navigasi utama" className="hidden gap-8 text-sm font-medium md:flex">
+        <nav
+          aria-label="Navigasi utama"
+          className="hidden gap-8 text-sm font-medium md:flex"
+        >
           {NAV_LINKS.map(([label, id]) => (
             <button
               key={id}
@@ -724,6 +988,7 @@ export default function App() {
               setModal('box');
             }}
             aria-label={`Kotak, ${box.length} dari 3`}
+            aria-describedby="box-desc"
             className="relative grid h-11 w-11 place-items-center"
           >
             <Package size={19} />
@@ -738,10 +1003,35 @@ export default function App() {
               </motion.b>
             )}
           </button>
-          <button type="button" onClick={() => setShop('cart')} aria-label={`Keranjang, ${cart.itemCount} item`} className="relative grid h-11 w-11 place-items-center">
+          <span id="box-desc" className="sr-only">
+            {box.length === 0
+              ? 'Kotak masih kosong'
+              : `Kotak berisi ${box.length} dari 3 kaleng`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShop('cart')}
+            aria-label={`Keranjang, ${cart.itemCount} item`}
+            aria-describedby="cart-desc"
+            className="relative grid h-11 w-11 place-items-center"
+          >
             <ShoppingBag size={19} />
-            {cart.itemCount > 0 && <b className="absolute right-0 top-0 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent text-[10px] text-accent-fg">{cart.itemCount}</b>}
+            {cart.itemCount > 0 && (
+              <motion.b
+                key={cart.itemCount}
+                initial={{ scale: 0.4 }}
+                animate={{ scale: 1 }}
+                className="absolute right-0 top-0 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent text-[10px] text-accent-fg"
+              >
+                {cart.itemCount}
+              </motion.b>
+            )}
           </button>
+          <span id="cart-desc" className="sr-only">
+            {cart.itemCount === 0
+              ? 'Keranjang masih kosong'
+              : `Keranjang berisi ${cart.itemCount} item`}
+          </span>
           <button
             ref={menuBtnRef}
             type="button"
@@ -756,7 +1046,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Mobile drawer (di atas header z-50 & progress z-52) */}
+      {/* Mobile drawer */}
       <AnimatePresence>
         {mobileNav && (
           <motion.div
@@ -780,7 +1070,9 @@ export default function App() {
               className="ml-auto flex h-full w-[min(78vw,300px)] flex-col gap-2 bg-bg px-6 pb-8 pt-[max(12px,env(safe-area-inset-top))] text-ink shadow-2xl"
             >
               <div className="mb-3 flex items-center justify-between border-b border-current/15 pb-3">
-                <span className="font-serif text-lg tracking-[.18em]">TARU</span>
+                <span className="font-serif text-lg tracking-[.18em]">
+                  TARU
+                </span>
                 <button
                   type="button"
                   onClick={() => closeDrawer(true)}
@@ -828,9 +1120,23 @@ export default function App() {
         className="stage"
       >
         {layers.map((l) => (
-          <Scene key={l.id} layer={l} reduce={reduce} mx={px} my={py} glow={glow} onPick={setPick} />
+          <Scene
+            key={l.id}
+            layer={l}
+            reduce={reduce}
+            mx={px}
+            my={py}
+            glow={glow}
+            onPick={setPick}
+          />
         ))}
-        <Can tilt={pick?.side ?? 0} ref={can} layers={layers} geo={geo} reduce={reduce} />
+        <Can
+          tilt={pick?.side ?? 0}
+          ref={can}
+          layers={layers}
+          geo={geo}
+          reduce={reduce}
+        />
         {layers.map((l, k) => (
           <Front
             key={l.id}
@@ -858,21 +1164,48 @@ export default function App() {
 
         {/* Info */}
         <section className="info">
-          <h1 key={v.id} className="title font-serif text-[clamp(20px,2.4vw,38px)] leading-tight">
-            {v.blend}
-          </h1>
+          {/* Fix #4c: AnimatePresence mode="wait" — swap judul tanpa patah */}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.h1
+              key={v.id}
+              className="font-serif text-[clamp(20px,2.4vw,38px)] leading-tight"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
+            >
+              {v.blend}
+            </motion.h1>
+          </AnimatePresence>
+
           <p className="note text-sm text-muted">{v.note}</p>
           <p className="micro">330 ml · 0% Alkohol</p>
-          <button type="button" onClick={() => setRacik(v.id)} disabled={isOutOfStock({ ...v, stock: stockOf(v.id) })} className="min-h-11 text-sm underline">Racik sendiri</button>
           <button
             type="button"
-            onClick={() => (box.length >= 3 ? scrollToId('kotak') : addId(v.id))}
-            className="min-h-11 rounded-full bg-accent px-6 text-sm font-bold text-accent-fg transition-transform active:scale-95"
+            onClick={() => setRacik(v.id)}
+            disabled={outOfStock}
+            className="min-h-11 text-sm underline disabled:opacity-40"
           >
-            {box.length >= 3 ? 'Lihat kotakmu' : 'Tambah ke Kotak'}
+            Racik sendiri
+          </button>
+          {/* Fix #4b: guard out-of-stock saat box belum penuh */}
+          <button
+            type="button"
+            onClick={() =>
+              box.length >= 3 ? scrollToId('kotak') : addId(v.id)
+            }
+            disabled={box.length < 3 && !canAddToBox}
+            className="min-h-11 rounded-full bg-accent px-6 text-sm font-bold text-accent-fg transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {box.length >= 3
+              ? 'Lihat kotakmu'
+              : outOfStock
+                ? 'Stok habis'
+                : 'Tambah ke Kotak'}
           </button>
           <p className="micro opacity-85">
-            {formatIDR(PRICE.can)} / kaleng · 3 kaleng {formatIDR(PRICE.box)} · Harga Konsep
+            {formatIDR(PRICE.can)} / kaleng · 3 kaleng {formatIDR(PRICE.box)} ·
+            Harga Konsep
             {box.length > 0 && ` · Kotakmu ${formatIDR(boxTotal(box.length))}`}
           </p>
         </section>
@@ -939,15 +1272,73 @@ export default function App() {
           </button>
         </div>
 
+        {/* First-visit swipe hint */}
+        <AnimatePresence>
+          {showSwipeHint && !reduce && !loading && (
+            <motion.p
+              key="swipe-hint"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ delay: 0.6, duration: 0.35 }}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] tracking-[0.12em]"
+              style={{
+                bottom:
+                  'max(112px, calc(env(safe-area-inset-bottom, 0px) + 96px))',
+                background: 'color-mix(in srgb, var(--bg) 72%, transparent)',
+                border:
+                  '1px solid color-mix(in srgb, var(--ink) 25%, transparent)',
+                color: 'var(--ink)',
+                opacity: 0.9,
+                backdropFilter: 'blur(6px)',
+                WebkitBackdropFilter: 'blur(6px)',
+              }}
+            >
+              ← geser · 1–3 pindah →
+            </motion.p>
+          )}
+        </AnimatePresence>
+
         <p className="credit">Concept · Alfin Yudistira</p>
       </main>
 
       {/* Fx, Sections & Modal */}
-      {!loading && <Fx reduce={reduce} variant={safeIndex} color={v.accent} />}
-      <Sections {...shared} about={() => setModal('about')} customize={setRacik} orderBox={orderBox} />
-      <Modal name={modal} close={() => setModal(null)} {...shared} toast={toast} />
-      <Customizer open={racik !== null} variantId={racik ?? v.id} onClose={() => setRacik(null)} onAddToCart={addToCart} />
-      {shop && <Shop tab={shop} setTab={setShop} close={() => setShop(null)} cart={cart} add={addToCart} setQty={setCartQty} toast={toast} setToast={setToast} />}
+      {!loading && (
+        <Fx reduce={reduce} variant={safeIndex} color={v.accent} />
+      )}
+      <Sections
+        {...shared}
+        about={() => setModal('about')}
+        customize={setRacik}
+        orderBox={orderBox}
+      />
+      {/* Fix #4a: onCheckout diteruskan ke Modal box tab */}
+      <Modal
+        name={modal}
+        close={() => setModal(null)}
+        {...shared}
+        toast={toast}
+        onCheckout={orderBox}
+      />
+      <Customizer
+        open={racik !== null}
+        variantId={racik ?? v.id}
+        onClose={() => setRacik(null)}
+        onAddToCart={addToCart}
+      />
+      {shop && (
+        <Shop
+          tab={shop}
+          setTab={setShop}
+          close={() => setShop(null)}
+          cart={cart}
+          add={addToCart}
+          setQty={setCartQty}
+          toast={toast}
+          setToast={setToast}
+        />
+      )}
 
       {/* Toast */}
       <div
@@ -971,4 +1362,13 @@ export default function App() {
       </svg>
     </div>
   );
+}
+
+/* ============================================================
+   Root export — delegate error handling to main.tsx
+   (ErrorBoundary di main.tsx lebih lengkap: retry, error ID,
+    reload-loop guard, copy details, network awareness)
+   ============================================================ */
+export default function App() {
+  return <AppContent />;
 }
