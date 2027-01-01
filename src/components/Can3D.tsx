@@ -17,9 +17,9 @@ const FALLBACK_TEX =
 const R = 0.88;
 const BODY_H = 2.88;
 const HALF_H = BODY_H / 2;
-const DROPLET_COUNT = 260;
+const STATIC_DROPLETS = 220;
+const DRIPPING_DROPS = 24;
 
-// Seeded PRNG supaya posisi tetesan konsisten (tidak loncat-loncat tiap render)
 function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -38,14 +38,23 @@ function cropBody(tex: THREE.Texture) {
   t.wrapS = THREE.ClampToEdgeWrapping;
   t.wrapT = THREE.ClampToEdgeWrapping;
   t.anisotropy = 8;
-  // Potong hanya area label berwarna (tutup atas & dasar perak 2D dibuang)
   t.repeat.set(0.864, 0.70);
   t.offset.set(0.068, 0.105);
   return t;
 }
 
+interface DripState {
+  angle: number;
+  y: number;
+  speed: number;
+  size: number;
+  phase: number;
+  delay: number;
+}
+
 function CondensationDroplets() {
-  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const staticRef = useRef<THREE.InstancedMesh>(null);
+  const dripRef = useRef<THREE.InstancedMesh>(null);
 
   const geo = useMemo(() => new THREE.SphereGeometry(1, 14, 10), []);
   const mat = useMemo(
@@ -53,45 +62,87 @@ function CondensationDroplets() {
       new THREE.MeshPhysicalMaterial({
         color: '#ffffff',
         roughness: 0.03,
-        metalness: 0.08,
+        metalness: 0.06,
         clearcoat: 1.0,
         clearcoatRoughness: 0.02,
         transparent: true,
-        opacity: 0.36,
-        envMapIntensity: 2.8,
+        opacity: 0.42,
+        envMapIntensity: 3.0,
         depthWrite: false,
       }),
     [],
   );
 
+  const drips = useMemo<DripState[]>(() => {
+    const rand = mulberry32(987654321);
+    return Array.from({ length: DRIPPING_DROPS }, () => ({
+      angle: rand() * Math.PI * 2,
+      y: HALF_H - 0.15 - rand() * (BODY_H - 0.5),
+      speed: 0.12 + rand() * 0.24,
+      size: 0.022 + rand() * 0.02,
+      phase: rand() * Math.PI * 2,
+      delay: rand() * 2.5,
+    }));
+  }, []);
+
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
   useEffect(() => {
-    const mesh = meshRef.current;
+    const mesh = staticRef.current;
     if (!mesh) return;
 
     const rand = mulberry32(20270102);
-    const dummy = new THREE.Object3D();
-
-    for (let i = 0; i < DROPLET_COUNT; i++) {
+    for (let i = 0; i < STATIC_DROPLETS; i++) {
       const angle = rand() * Math.PI * 2;
-      const y = (rand() * 2 - 1) * (HALF_H - 0.12);
-
-      // Campuran embun halus (banyak) + tetesan besar (jarang)
-      const isBig = rand() > 0.78;
-      const base = isBig ? 0.022 + rand() * 0.024 : 0.008 + rand() * 0.013;
-      const stretchY = isBig ? 1.25 + rand() * 0.45 : 1.0 + rand() * 0.18;
-
-      // Sedikit keluar dari permukaan silinder agar tidak z-fighting
+      const y = (rand() * 2 - 1) * (HALF_H - 0.1);
+      const isBig = rand() > 0.8;
+      const base = isBig ? 0.02 + rand() * 0.022 : 0.008 + rand() * 0.012;
+      const stretchY = isBig ? 1.2 + rand() * 0.38 : 1.0 + rand() * 0.16;
       const dist = R + base * 0.14;
+
       dummy.position.set(Math.sin(angle) * dist, y, Math.cos(angle) * dist);
       dummy.rotation.set(0, angle, 0);
-      // Gepengkan sumbu Z supaya menempel realistis di kulit kaleng
-      dummy.scale.set(base, base * stretchY, base * 0.42);
+      dummy.scale.set(base, base * stretchY, base * 0.44);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [dummy]);
+
+  useFrame((state, delta) => {
+    const mesh = dripRef.current;
+    if (!mesh) return;
+
+    const dt = Math.min(0.05, delta);
+    const t = state.clock.elapsedTime;
+
+    for (let i = 0; i < drips.length; i++) {
+      const d = drips[i];
+      if (!d) continue;
+
+      // Gerakan meluncur alami (kadang melambat, lalu agak cepat)
+      const pulse = 0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(t * 0.9 + d.phase)), 2);
+      d.y -= d.speed * pulse * dt;
+
+      if (d.y < -HALF_H + 0.08) {
+        d.y = HALF_H - 0.12;
+        d.angle = (d.angle + 1.37) % (Math.PI * 2);
+      }
+
+      // Sedikit goyangan saat air menuruni kaleng
+      const wobbleAngle = d.angle + Math.sin(d.y * 9 + d.phase) * 0.012;
+      const stretch = 1.45 + pulse * 0.55;
+      const dist = R + d.size * 0.18;
+
+      dummy.position.set(Math.sin(wobbleAngle) * dist, d.y, Math.cos(wobbleAngle) * dist);
+      dummy.rotation.set(0, wobbleAngle, 0);
+      dummy.scale.set(d.size * 0.9, d.size * stretch, d.size * 0.48);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
 
     mesh.instanceMatrix.needsUpdate = true;
-  }, []);
+  });
 
   useEffect(() => {
     return () => {
@@ -100,7 +151,12 @@ function CondensationDroplets() {
     };
   }, [geo, mat]);
 
-  return <instancedMesh ref={meshRef} args={[geo, mat, DROPLET_COUNT]} renderOrder={2} />;
+  return (
+    <>
+      <instancedMesh ref={staticRef} args={[geo, mat, STATIC_DROPLETS]} renderOrder={2} />
+      <instancedMesh ref={dripRef} args={[geo, mat, DRIPPING_DROPS]} renderOrder={3} />
+    </>
+  );
 }
 
 function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
@@ -125,7 +181,6 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
     };
   }, [maps]);
 
-  // Geometri logam atas (bahu melengkung -> chime -> tutup cekung)
   const topGeo = useMemo(() => {
     const pts = [
       new THREE.Vector2(R, HALF_H - 0.01),
@@ -144,7 +199,6 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
     return new THREE.LatheGeometry(pts, 80);
   }, []);
 
-  // Geometri logam bawah (taper mulus + cekungan dasar)
   const bottomGeo = useMemo(() => {
     const pts = [
       new THREE.Vector2(0.0, -HALF_H - 0.33),
@@ -163,9 +217,9 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
     () =>
       new THREE.MeshStandardMaterial({
         color: '#f2f1ed',
-        metalness: 0.96,
-        roughness: 0.16,
-        envMapIntensity: 1.5,
+        metalness: 0.92,
+        roughness: 0.17,
+        envMapIntensity: 1.55,
       }),
     [],
   );
@@ -173,10 +227,10 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
   const rimAluminum = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: '#d4d3cf',
-        metalness: 0.92,
+        color: '#dad9d5',
+        metalness: 0.88,
         roughness: 0.25,
-        envMapIntensity: 1.25,
+        envMapIntensity: 1.35,
       }),
     [],
   );
@@ -194,10 +248,8 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
     if (!group.current) return;
 
     const dt = Math.min(1, delta * 8);
-    // Rotasi Y mengikuti rotY dari Can.tsx (0 = depan, 180 = belakang)
     group.current.rotation.y = -THREE.MathUtils.degToRad(rotY.get());
 
-    // Sedikit tilt X/Z mengikuti pointer agar terasa hidup
     const px = pointerX ? pointerX.get() - 0.5 : 0;
     group.current.rotation.x = THREE.MathUtils.lerp(
       group.current.rotation.x,
@@ -210,7 +262,6 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
       dt,
     );
 
-    // Gerakan mengambang halus
     group.current.position.y = Math.sin(state.clock.elapsedTime * 1.4) * 0.032;
   });
 
@@ -220,57 +271,44 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
 
   return (
     <group ref={group}>
-      {/* Badan label depan */}
       <mesh>
         <cylinderGeometry args={[R, R, BODY_H, 80, 1, true, -Math.PI / 2, Math.PI]} />
         <meshPhysicalMaterial
           map={maps.front}
           roughness={0.22}
-          metalness={0.18}
+          metalness={0.16}
           clearcoat={0.95}
-          clearcoatRoughness={0.12}
+          clearcoatRoughness={0.11}
           envMapIntensity={1.05}
         />
       </mesh>
 
-      {/* Badan label belakang */}
       <mesh>
         <cylinderGeometry args={[R, R, BODY_H, 80, 1, true, Math.PI / 2, Math.PI]} />
         <meshPhysicalMaterial
           map={maps.back}
           roughness={0.22}
-          metalness={0.18}
+          metalness={0.16}
           clearcoat={0.95}
-          clearcoatRoughness={0.12}
+          clearcoatRoughness={0.11}
           envMapIntensity={1.05}
         />
       </mesh>
 
-      {/* Tetesan air embun 3D asli */}
       <CondensationDroplets />
 
-      {/* Tutup & bahu atas logam mulus */}
       <mesh geometry={topGeo} material={brushedAluminum} />
-
-      {/* Dasar bawah logam mulus */}
       <mesh geometry={bottomGeo} material={brushedAluminum} />
 
-      {/* Cincin lekukan tutup atas */}
       <mesh position={[0, lidY, 0]} rotation={[-Math.PI / 2, 0, 0]} material={rimAluminum}>
         <ringGeometry args={[0.56, 0.625, 64]} />
       </mesh>
-
-      {/* Alur lubang minum */}
       <mesh position={[0, lidY + 0.004, -0.22]} rotation={[-Math.PI / 2, 0, 0]} material={rimAluminum}>
         <circleGeometry args={[0.17, 32]} />
       </mesh>
-
-      {/* Paku keling pull-tab */}
       <mesh position={[0, lidY + 0.015, 0.02]} material={brushedAluminum}>
         <cylinderGeometry args={[0.045, 0.055, 0.03, 24]} />
       </mesh>
-
-      {/* Pull-tab 3D */}
       <group position={[0, lidY + 0.022, 0.14]}>
         <mesh rotation={[Math.PI / 2, 0, 0]} material={brushedAluminum}>
           <torusGeometry args={[0.11, 0.022, 16, 36]} />
@@ -294,64 +332,29 @@ export default function Can3D(props: Can3DProps) {
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.12,
+          toneMappingExposure: 1.15,
           outputColorSpace: THREE.SRGBColorSpace,
         }}
         style={{ background: 'transparent', width: '100%', height: '100%' }}
       >
-        {/* Pencahayaan studio kontras tinggi */}
-        <ambientLight intensity={0.35} />
+        <ambientLight intensity={0.45} />
         <directionalLight position={[5, 8, 6]} intensity={2.2} color="#fffcf5" />
         <directionalLight position={[-6, 3, 4]} intensity={1.1} color="#ffdfb8" />
-        <directionalLight position={[0, -3, -6]} intensity={0.85} color="#fff4e6" />
+        <directionalLight position={[0, -5, 4]} intensity={1.3} color="#ffffff" />
+        <directionalLight position={[0, -3, -6]} intensity={0.9} color="#fff4e6" />
 
-        {/* Softbox studio prosedural (tanpa file HDR eksternal) */}
         <Environment resolution={256} frames={1}>
-          {/* Strip cahaya utama kiri-depan */}
-          <Lightformer
-            form="rect"
-            intensity={4.5}
-            color="#ffffff"
-            scale={[1.2, 11, 1]}
-            position={[3.6, 1.5, 4.2]}
-            target={[0, 0, 0]}
-          />
-          {/* Strip cahaya halus kanan */}
-          <Lightformer
-            form="rect"
-            intensity={2.8}
-            color="#fff0dc"
-            scale={[2.2, 9, 1]}
-            position={[-4.2, 1, 3.2]}
-            target={[0, 0, 0]}
-          />
-          {/* Rim strip tipis untuk kontur tajam */}
-          <Lightformer
-            form="rect"
-            intensity={3.6}
-            color="#e8f3ff"
-            scale={[0.9, 10, 1]}
-            position={[-3.2, 2, -4.5]}
-            target={[0, 0, 0]}
-          />
+          {/* Strip cahaya utama */}
+          <Lightformer form="rect" intensity={4.5} color="#ffffff" scale={[1.4, 11, 1]} position={[3.6, 1.5, 4.2]} target={[0, 0, 0]} />
+          <Lightformer form="rect" intensity={2.8} color="#fff0dc" scale={[2.4, 9, 1]} position={[-4.2, 1, 3.2]} target={[0, 0, 0]} />
+          <Lightformer form="rect" intensity={3.6} color="#e8f3ff" scale={[1.0, 10, 1]} position={[-3.2, 2, -4.5]} target={[0, 0, 0]} />
           {/* Softbox atas */}
-          <Lightformer
-            form="ring"
-            intensity={2.8}
-            color="#ffffff"
-            scale={6.5}
-            position={[0, 6.5, 0]}
-            rotation={[Math.PI / 2, 0, 0]}
-          />
+          <Lightformer form="ring" intensity={2.8} color="#ffffff" scale={6.5} position={[0, 6.5, 0]} rotation={[Math.PI / 2, 0, 0]} />
+          {/* Pantulan lantai supaya dasar kaleng TIDAK hitam */}
+          <Lightformer form="rect" intensity={3.2} color="#f5f3ef" scale={[12, 12, 1]} position={[0, -5.2, 1.5]} rotation={[-Math.PI / 2, 0, 0]} />
+          <Lightformer form="rect" intensity={2.6} color="#ffffff" scale={[8, 4, 1]} position={[0, -3.2, 4.2]} target={[0, -1.5, 0]} />
           {/* Refleksi belakang */}
-          <Lightformer
-            form="rect"
-            intensity={2.0}
-            color="#ffffff"
-            scale={[4, 10, 1]}
-            position={[0, 0, -5.5]}
-            target={[0, 0, 0]}
-          />
+          <Lightformer form="rect" intensity={2.2} color="#ffffff" scale={[4.5, 10, 1]} position={[0, 0, -5.5]} target={[0, 0, 0]} />
         </Environment>
 
         <Suspense fallback={null}>
