@@ -1,90 +1,180 @@
-import { useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
-import frontCan from '../assets/kala-can.webp';
-import backCan from '../assets/kala-can-back.webp';
+import type { MotionValue } from 'framer-motion';
 
-function makeLabelTexture(tex: THREE.Texture) {
+export interface Can3DProps {
+  frontSrc?: string;
+  backSrc?: string;
+  rotY: MotionValue<number>;
+  pointerX?: MotionValue<number>;
+}
+
+function cropBody(tex: THREE.Texture) {
   const t = tex.clone();
   t.needsUpdate = true;
   t.colorSpace = THREE.SRGBColorSpace;
-  // Crop hanya area badan label (buang tutup atas & dasar kaleng)
   t.wrapS = THREE.ClampToEdgeWrapping;
   t.wrapT = THREE.ClampToEdgeWrapping;
-  t.repeat.set(0.84, 0.68);
-  t.offset.set(0.08, 0.13);
+  t.anisotropy = 8;
+  // Ambil hanya bagian badan label (tutup atas & dasar kaleng dari gambar dibuang)
+  t.repeat.set(0.88, 0.66);
+  t.offset.set(0.06, 0.16);
   return t;
 }
 
-function CanModel() {
+function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
   const group = useRef<THREE.Group>(null);
-  const [frontTex, backTex] = useTexture([frontCan, backCan]);
+  const textures = useTexture([frontSrc ?? '', backSrc ?? '']);
 
-  const frontLabel = useMemo(() => makeLabelTexture(frontTex), [frontTex]);
-  const backLabel = useMemo(() => makeLabelTexture(backTex), [backTex]);
+  const frontTex = textures[0];
+  const backTex = textures[1];
 
-  // Putar pelan / bisa diganti drag
-  useFrame((_, delta) => {
-    if (group.current) {
-      group.current.rotation.y += delta * 0.25;
-    }
-  });
+  const maps = useMemo(() => {
+    if (!frontTex || !backTex) return null;
+    return {
+      front: cropBody(frontTex),
+      back: cropBody(backTex),
+    };
+  }, [frontTex, backTex]);
 
-  const bodyH = 2.2;
-  const capH = 0.22;
-  const radius = 0.92;
+  useEffect(() => {
+    return () => {
+      maps?.front.dispose();
+      maps?.back.dispose();
+    };
+  }, [maps]);
 
   const metalMat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
         color: '#d8d4cd',
-        metalness: 0.85,
-        roughness: 0.28,
+        metalness: 0.82,
+        roughness: 0.26,
       }),
-    []
+    [],
   );
 
+  const darkMetalMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: '#8b8781',
+        metalness: 0.75,
+        roughness: 0.35,
+      }),
+    [],
+  );
+
+  useFrame((_, delta) => {
+    if (!group.current) return;
+
+    // Rotasi Y mengikuti rotY dari Can.tsx (0 = depan, 180 = belakang)
+    group.current.rotation.y = -THREE.MathUtils.degToRad(rotY.get());
+
+    // Sedikit tilt X/Z mengikuti pointer agar terasa 3D
+    const px = pointerX ? pointerX.get() - 0.5 : 0;
+    group.current.rotation.x = THREE.MathUtils.lerp(
+      group.current.rotation.x,
+      0.06 + px * 0.06,
+      Math.min(1, delta * 8),
+    );
+    group.current.rotation.z = THREE.MathUtils.lerp(
+      group.current.rotation.z,
+      px * 0.04,
+      Math.min(1, delta * 8),
+    );
+  });
+
+  if (!maps) return null;
+
+  const R = 0.9;
+  const bodyH = 2.95;
+
   return (
-    <group ref={group} position={[0, 0, 0]}>
-      {/* Badan depan (setengah silinder) */}
-      <mesh position={[0, 0, 0]}>
-        <cylinderGeometry args={[radius, radius, bodyH, 48, 1, true, 0, Math.PI]} />
-        <meshStandardMaterial map={frontLabel} roughness={0.45} metalness={0.15} />
+    <group ref={group}>
+      {/* Setengah silinder depan */}
+      <mesh>
+        <cylinderGeometry args={[R, R, bodyH, 48, 1, true, -Math.PI / 2, Math.PI]} />
+        <meshPhysicalMaterial
+          map={maps.front}
+          roughness={0.32}
+          metalness={0.12}
+          clearcoat={0.55}
+          clearcoatRoughness={0.22}
+        />
       </mesh>
 
-      {/* Badan belakang (setengah silinder) */}
-      <mesh position={[0, 0, 0]}>
-        <cylinderGeometry args={[radius, radius, bodyH, 48, 1, true, Math.PI, Math.PI]} />
-        <meshStandardMaterial map={backLabel} roughness={0.45} metalness={0.15} />
+      {/* Setengah silinder belakang */}
+      <mesh>
+        <cylinderGeometry args={[R, R, bodyH, 48, 1, true, Math.PI / 2, Math.PI]} />
+        <meshPhysicalMaterial
+          map={maps.back}
+          roughness={0.32}
+          metalness={0.12}
+          clearcoat={0.55}
+          clearcoatRoughness={0.22}
+        />
       </mesh>
 
-      {/* Tutup atas logam */}
-      <mesh position={[0, bodyH / 2 + capH / 2, 0]} material={metalMat}>
-        <cylinderGeometry args={[radius * 0.96, radius, capH, 48]} />
+      {/* Bahu atas logam */}
+      <mesh position={[0, bodyH / 2 + 0.11, 0]} material={metalMat}>
+        <cylinderGeometry args={[0.72, R, 0.22, 48]} />
+      </mesh>
+
+      {/* Bibir atas logam */}
+      <mesh position={[0, bodyH / 2 + 0.25, 0]} material={metalMat}>
+        <cylinderGeometry args={[0.68, 0.72, 0.08, 48]} />
+      </mesh>
+
+      {/* Lekukan tutup atas */}
+      <mesh
+        position={[0, bodyH / 2 + 0.295, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        material={darkMetalMat}
+      >
+        <ringGeometry args={[0.32, 0.52, 48]} />
+      </mesh>
+
+      {/* Tarikan/pull tab kecil di tutup */}
+      <mesh
+        position={[0, bodyH / 2 + 0.305, 0.04]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        material={darkMetalMat}
+      >
+        <ringGeometry args={[0.1, 0.2, 32]} />
       </mesh>
 
       {/* Dasar bawah logam */}
-      <mesh position={[0, -bodyH / 2 - capH / 2, 0]} material={metalMat}>
-        <cylinderGeometry args={[radius, radius * 0.96, capH, 48]} />
+      <mesh position={[0, -bodyH / 2 - 0.12, 0]} material={metalMat}>
+        <cylinderGeometry args={[R, 0.74, 0.24, 48]} />
+      </mesh>
+
+      {/* Bibir dasar bawah */}
+      <mesh position={[0, -bodyH / 2 - 0.27, 0]} material={metalMat}>
+        <cylinderGeometry args={[0.74, 0.68, 0.06, 48]} />
       </mesh>
     </group>
   );
 }
 
-export default function Can3D() {
+export default function Can3D(props: Can3DProps) {
   return (
-    <div style={{ width: '100%', height: '100%' }}>
+    <div className="h-full w-full">
       <Canvas
         dpr={[1, 2]}
-        camera={{ position: [0, 0, 5.2], fov: 38 }}
-        gl={{ alpha: true, antialias: true }}
-        style={{ background: 'transparent' }}
+        camera={{ position: [0, 0.35, 5.8], fov: 35 }}
+        gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
+        style={{ background: 'transparent', width: '100%', height: '100%' }}
       >
-        <ambientLight intensity={0.9} />
-        <directionalLight position={[4, 6, 5]} intensity={1.6} />
-        <directionalLight position={[-4, 2, -3]} intensity={0.8} color="#ffd9a8" />
-        <CanModel />
+        <ambientLight intensity={1.15} />
+        <directionalLight position={[4, 7, 6]} intensity={2.2} />
+        <directionalLight position={[-5, 3, 4]} intensity={1.1} color="#ffd9a8" />
+        <directionalLight position={[0, -4, -4]} intensity={0.6} color="#8a5a3a" />
+
+        <Suspense fallback={null}>
+          <CanModel {...props} />
+        </Suspense>
       </Canvas>
     </div>
   );
