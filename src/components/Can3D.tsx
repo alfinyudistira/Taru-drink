@@ -26,7 +26,7 @@ function cropBody(tex: THREE.Texture) {
 
 function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
   const group = useRef<THREE.Group>(null);
-  const textures = useTexture([frontSrc ?? '', backSrc ?? '']);
+  const textures = useTexture([frontSrc || 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', backSrc || 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=']);
 
   const frontTex = textures[0];
   const backTex = textures[1];
