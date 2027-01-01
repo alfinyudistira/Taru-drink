@@ -327,7 +327,8 @@
     object-fit: contain;
     user-select: none;
     -webkit-user-drag: none;
-  }
+  clip-path: polygon(0 2.2%, 7% 1.2%, 93% 1.2%, 100% 2.2%, 100% 100%, 0 100%);
+}
 
   .can-thumb {
     filter: drop-shadow(0 12px 10px #0007);
@@ -389,7 +390,7 @@
   /* Kilau specular yang dikendalikan oleh motion value di Can.tsx */
   .can-sheen {
     position: absolute;
-    inset: 4% 12% 3%;
+    inset: 11% 13% 7%;
     border-radius: 16% / 5%;
     pointer-events: none;
     mix-blend-mode: soft-light;
