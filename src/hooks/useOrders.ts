@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   cancelOrder,
   createOrder,
+  getActiveOrders,
+  getHistoryOrders,
   getOrderStats,
   loadLoyalty,
   loadOrders,
@@ -74,21 +76,8 @@ export function useOrders(): UseOrdersResult {
   useEffect(() => subscribeOrders(setOrders), []);
   useEffect(() => subscribeLoyalty(setLoyalty), []);
 
-  const active = useMemo(
-    () =>
-      orders
-        .filter((o) => o.status !== 'delivered' && o.status !== 'cancelled')
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [orders],
-  );
-
-  const history = useMemo(
-    () =>
-      orders
-        .filter((o) => o.status === 'delivered' || o.status === 'cancelled')
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [orders],
-  );
+  const active = useMemo(() => getActiveOrders(), [orders]);
+  const history = useMemo(() => getHistoryOrders(), [orders]);
 
   const stats = useMemo(() => getOrderStats(), [orders]);
 
