@@ -5,7 +5,8 @@ import Lenis from 'lenis';
 import { PRICE, formatIDR, getVariantById, isOutOfStock, variants } from './data/variants';
 import { useCart } from './hooks/useCart';
 import { stockOf, syncWishlist } from './services/club';
-import { createCartItemFromPreset } from './services/cart';
+import { total as boxTotal } from './components/Shared';
+import { createCartItemFromPreset, getItemByKey } from './services/cart';
 import { Customizer } from './components/Customizer';
 import { Shop, type ShopTab } from './components/Shop';
 import type { CartItem, VariantId } from './types/domain';
@@ -127,7 +128,7 @@ export default function App() {
   };
   const addToCart = (item: CartItem) => {
     if (!fits(item.variantId, item.qty)) return false;
-    const old = cart.current().find((i) => i.key === item.key);
+    const old = getItemByKey(cart.current(), item.key);
     if ((old?.qty ?? 0) + item.qty > 20) {
       setToast('Maksimal 20 per racikan');
       return false;
@@ -137,7 +138,7 @@ export default function App() {
     return true;
   };
   const setCartQty = (key: string, qty: number) => {
-    const item = cart.current().find((i) => i.key === key);
+    const item = getItemByKey(cart.current(), key);
     if (item && (qty < item.qty || fits(item.variantId, qty - item.qty))) cart.setQty(key, qty);
   };
   const orderBox = () => {
@@ -872,6 +873,7 @@ export default function App() {
           </button>
           <p className="micro opacity-85">
             {formatIDR(PRICE.can)} / kaleng · 3 kaleng {formatIDR(PRICE.box)} · Harga Konsep
+            {box.length > 0 && ` · Kotakmu ${formatIDR(boxTotal(box.length))}`}
           </p>
         </section>
 
