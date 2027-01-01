@@ -102,23 +102,26 @@ export function Sections({
     originalIndex,
   }));
 
-  const filterCounts = new Map<string, number>();
-  filterCounts.set('all', variantsWithStock.length);
-  filterCounts.set('fav', fav.length);
-  for (const { variant } of variantsWithStock) {
-    if (variant.category) {
+  
+const filterCounts = new Map<string, number>();
+filterCounts.set('all', variantsWithStock.length);
+filterCounts.set('fav', fav.length);
+
+for (const { variant } of variantsWithStock) {
   if (variant.category) {
-  filterCounts.set(
-    variant.category,
-    (filterCounts.get(variant.category) ?? 0) + 1
-  );
+    filterCounts.set(
+      variant.category,
+      (filterCounts.get(variant.category) ?? 0) + 1,
+    );
+  }
 }
 
-  const visibleVariants = variantsWithStock.filter(({ variant }) => {
-    if (filter === 'fav') return fav.includes(variant.id);
-    if (filter === 'all') return true;
-    return variant.category === filter;
-  });
+const visibleVariants = variantsWithStock.filter(({ variant }) => {
+  if (filter === 'fav') return fav.includes(variant.id);
+  if (filter === 'all') return true;
+  return variant.category === filter;
+});
+
 
   // Live announcement untuk screen reader (debounced)
   useEffect(() => {
