@@ -278,7 +278,3 @@ export const isOutOfStock = (item: InventoryItem): boolean => item.stock <= 0;
 /** Total potongan gabungan (promo + points) */
 export const totalDiscount = (order: OrderBase): number =>
   order.promoDiscount + order.pointsDiscount;
-
-/** Apakah order bisa di-cancel? */
-export const isCancellable = (order: Order): boolean =>
-  order.status === 'pending' || order.status === 'confirmed';
