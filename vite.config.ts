@@ -8,12 +8,12 @@ export default defineConfig(({ mode }) => {
   const isSingle = mode === 'single' || Boolean(process.env.SINGLE);
 
   return {
-    base: './',
-    resolve: {
-      alias: {
-        '@': fileURLToPath(new URL('./src', import.meta.url)),
-      },
+  base: '/Taru-drink/',
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
+  },
     build: {
       target: 'es2022',
       chunkSizeWarningLimit: isSingle ? 2000 : 500,
