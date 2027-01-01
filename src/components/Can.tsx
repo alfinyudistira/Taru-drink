@@ -17,7 +17,6 @@ import {
   useMotionValue,
   useReducedMotion,
   useTransform,
-  type MotionValue,
 } from 'framer-motion';
 import type { Geo, Layer } from '../hooks/useCurtain';
 import { variants } from '../data/variants';
@@ -42,114 +41,6 @@ const PERSPECTIVE_STYLE: CSSProperties = { perspective: 1400 };
 
 const SWIPE_THRESHOLD = 42;
 const HAPTIC_MS = 8;
-const BACK_PRELOAD_DELAY = 1200;
-
-// ---------- Shot (untuk bottom layer 2D saat transisi) ----------
-interface ShotProps {
-  layer: Layer;
-  geo: RefObject<Geo>;
-  reduce: boolean;
-  back: boolean;
-  isTop: boolean;
-}
-
-function Shot({ layer, geo, reduce, back, isTop }: ShotProps) {
-  const v = variants[layer.i] ?? variants[0];
-  const src = v ? canSrc(v.id, back) : undefined;
-
-  const q = useTransform(layer.p, (p) => {
-    const g = geo.current;
-    if (!g || !layer.dir || p >= 1) return 1;
-    const edge = layer.dir > 0 ? g.w * (1 - p) : g.w * p;
-    const span = g.right - g.left || 1;
-    return Math.min(
-      1,
-      Math.max(0, (layer.dir > 0 ? g.right - edge : edge - g.left) / span),
-    );
-  });
-
-  const clipPath = useTransform(q, (n) => {
-    if (reduce || n >= 1) return 'none';
-    const pct = (1 - n) * 100;
-    return layer.dir > 0
-      ? `inset(-5% -10% -5% ${pct}%)`
-      : `inset(-5% ${pct}% -5% -10%)`;
-  });
-
-  const opacity = useTransform(layer.p, (p) =>
-    reduce && layer.dir ? Math.min(1, p) : 1,
-  );
-
-  if (!src) return null;
-
-  return (
-    <motion.div className="absolute inset-0" style={{ clipPath, opacity }}>
-      <img
-        src={src}
-        alt=""
-        draggable={false}
-        decoding="async"
-        fetchPriority={isTop && !back ? 'high' : back ? 'low' : 'auto'}
-        className="can-img"
-      />
-    </motion.div>
-  );
-}
-
-// ---------- TopCan (Can3D dengan curtain clip) ----------
-interface TopCanProps {
-  layer: Layer;
-  geo: RefObject<Geo>;
-  reduce: boolean;
-  frontSrc: string | undefined;
-  backSrc: string | undefined;
-  rotY: MotionValue<number>;
-  pointerX: MotionValue<number>;
-}
-
-function TopCan({
-  layer,
-  geo,
-  reduce,
-  frontSrc,
-  backSrc,
-  rotY,
-  pointerX,
-}: TopCanProps) {
-  const q = useTransform(layer.p, (p) => {
-    const g = geo.current;
-    if (!g || !layer.dir || p >= 1) return 1;
-    const edge = layer.dir > 0 ? g.w * (1 - p) : g.w * p;
-    const span = g.right - g.left || 1;
-    return Math.min(
-      1,
-      Math.max(0, (layer.dir > 0 ? g.right - edge : edge - g.left) / span),
-    );
-  });
-
-  const clipPath = useTransform(q, (n) => {
-    if (reduce || n >= 1) return 'none';
-    const pct = (1 - n) * 100;
-    return layer.dir > 0
-      ? `inset(-5% -10% -5% ${pct}%)`
-      : `inset(-5% ${pct}% -5% -10%)`;
-  });
-
-  const opacity = useTransform(layer.p, (p) =>
-    reduce && layer.dir ? Math.min(1, p) : 1,
-  );
-
-  return (
-    <motion.div className="absolute inset-0" style={{ clipPath, opacity }}>
-      <Can3D
-        frontSrc={frontSrc}
-        backSrc={backSrc}
-        rotY={rotY}
-        pointerX={pointerX}
-      />
-    </motion.div>
-  );
-}
 
 // ---------- Imperative API ----------
 export interface CanHandle {
@@ -173,7 +64,7 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
   (
     {
       layers,
-      geo,
+      geo: _geo,
       reduce: reduceProp,
       tilt,
       handleRef,
@@ -187,14 +78,12 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
     const reduce = reduceProp || autoReduce;
 
     const [back, setBack] = useState(false);
-    const [backReady, setBackReady] = useState(false);
     const [dragging, setDragging] = useState(false);
 
     const top = layers[layers.length - 1];
     const topId = top?.id;
     const topVariant = top ? variants[top.i] : undefined;
     const activeVariant = topVariant ?? variants[0];
-    const bottomLayers = layers.slice(0, -1);
 
     const frontSrc = topVariant ? canSrc(topVariant.id, false) : undefined;
     const backSrc = topVariant ? canSrc(topVariant.id, true) : undefined;
@@ -249,27 +138,14 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
       return () => controls.stop();
     }, [back, reduce, rotY]);
 
-    // ---- Preload sisi belakang setelah LCP aman ----
-    useEffect(() => {
-      if (backReady) return;
-      const timer = window.setTimeout(
-        () => setBackReady(true),
-        BACK_PRELOAD_DELAY,
-      );
-      return () => clearTimeout(timer);
-    }, [backReady]);
-
     // ---- Reset ke depan saat varian berubah ----
     useEffect(() => {
       setBack(false);
     }, [topId]);
 
     // ---- Callbacks ----
-    const warmBack = useCallback(() => setBackReady(true), []);
-
     const applyBack = useCallback(
       (next: boolean) => {
-        setBackReady(true);
         setBack((prev) => {
           if (prev === next) return prev;
           onFlipSound?.(next ? 'back' : 'front');
@@ -418,13 +294,11 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
         style={PERSPECTIVE_STYLE}
         animate={{ rotate: reduce ? 0 : tilt * 5 }}
         transition={reduce ? { duration: 0 } : TILT_SPRING}
-        onPointerEnter={warmBack}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
         onPointerLeave={handlePointerLeave}
-        onFocus={warmBack}
         onClick={handleClick}
         onKeyDown={handleKeyDown}
       >
@@ -446,27 +320,11 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
           className="relative h-full w-full"
           style={reduce ? undefined : { scale: liftScale }}
         >
-          {/* Bottom layers: 2D Shot (hanya saat transisi, biar kaleng lama tetap keliatan di balik tirai) */}
-          {!reduce &&
-            bottomLayers.map((l) => (
-              <Shot
-                key={l.id}
-                layer={l}
-                geo={geo}
-                reduce={reduce}
-                back={false}
-                isTop={false}
-              />
-            ))}
-
-          {/* Top layer: Can3D dengan curtain clip */}
-          {!reduce && top && (
-            <TopCan
-              layer={top}
-              geo={geo}
-              reduce={reduce}
+          {/* Satu instance Can3D saja: tanpa tumpukan 2D lama & tanpa clipPath glitch */}
+          {!reduce && (
+            <Can3D
               frontSrc={frontSrc}
-              backSrc={backReady || back ? backSrc : undefined}
+              backSrc={backSrc}
               rotY={rotY}
               pointerX={pointerX}
             />
