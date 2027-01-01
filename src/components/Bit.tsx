@@ -75,7 +75,7 @@ if (typeof window !== 'undefined') {
 /* ---------------- Resolve src (safe modulo + local/CDN strategy) ---------------- */
 
 function resolveBitSrc(id: Variant['id'], index: number): string | undefined {
-  const list = BIT_FILES[id];
+  const list: readonly string[] | undefined = BIT_FILES[id];
   if (!list || list.length === 0) return undefined;
 
   const len = list.length;
