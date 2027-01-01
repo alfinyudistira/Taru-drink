@@ -29,7 +29,7 @@ type RGB = readonly [number, number, number];
 function parseHex(hex: string): RGB | null {
   const m = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hex.trim());
   if (!m) return null;
-  const raw = m[1];
+  const raw = m[1]!;
   const full =
     raw.length === 3
       ? raw

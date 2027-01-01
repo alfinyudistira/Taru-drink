@@ -28,6 +28,7 @@ function scrollToHero() {
 export interface ModalProps extends Shared {
   name: ModalName;
   close: () => void;
+  toast: string;
 }
 
 export function Modal({
@@ -39,6 +40,7 @@ export function Modal({
   setFav,
   select,
   setToast,
+  toast,
 }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -235,6 +237,8 @@ export function Modal({
             <X size={18} />
           </button>
         </div>
+
+        <p role="status" className="text-sm font-semibold">{toast}</p>
 
         {name === 'search' && (
           <>

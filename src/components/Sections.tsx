@@ -1,7 +1,9 @@
-import { useCallback, useMemo, type CSSProperties } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { Heart, X } from 'lucide-react';
-import { variants } from '../data/variants';
+import { isLowStock, isOutOfStock, variants, type VariantCategory } from '../data/variants';
+import { stockOf } from '../services/club';
+import type { VariantId } from '../types/domain';
 import { canSrc } from '../data/assets';
 import { Bit } from './Bit';
 import { BUNDLE_SIZE, priceBreakdown, rp, type Shared } from './Shared';
@@ -12,6 +14,9 @@ const STEPS: readonly (readonly [title: string, desc: string])[] = [
   ['Karbonasi mikro', 'Gelembung halus ditambahkan terakhir agar wangi tetap utuh.'],
 ];
 
+const FILTERS: readonly (readonly [VariantCategory | 'all' | 'fav', string])[] = [
+  ['all', 'Semua'], ['botanical-coffee', 'Kopi'], ['citrus-herbal', 'Sitrus & herbal'], ['spiced-root', 'Rempah'], ['fav', 'Favorit'],
+];
 const SLOTS = Array.from({ length: BUNDLE_SIZE }, (_, i) => i);
 const VARIANT_BY_ID = new Map(variants.map((v) => [v.id, v] as const));
 
@@ -28,6 +33,8 @@ function scrollToHero() {
 
 export interface SectionsProps extends Shared {
   about: () => void;
+  customize: (id: VariantId) => void;
+  orderBox: () => void;
 }
 
 export function Sections({
@@ -40,7 +47,10 @@ export function Sections({
   current,
   setToast,
   about,
+  customize,
+  orderBox,
 }: SectionsProps) {
+  const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>('all');
   const v = variants[current] ?? variants[0];
   const breakdown = useMemo(() => priceBreakdown(box.length), [box.length]);
 
@@ -97,9 +107,17 @@ export function Sections({
 
         <section id="varian" className="wrap">
           <h2 className="h2 mb-8">Pilih kalengmu</h2>
+          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter varian">
+            {FILTERS.map(([key, label]) => (
+              <button key={key} type="button" className="chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
+            ))}
+          </div>
+          {filter === 'fav' && fav.length === 0 && <p className="mb-4 text-sm">Belum ada favorit.</p>}
           <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 md:grid md:grid-cols-3">
-            {variants.map((x, i) => {
+            {variants.map((base, i) => {
+              const x = { ...base, stock: stockOf(base.id) };
               const isFav = fav.includes(x.id);
+              if (filter !== 'all' && (filter === 'fav' ? !isFav : x.category !== filter)) return null;
               return (
                 <article
                   key={x.id}
@@ -153,11 +171,17 @@ export function Sections({
                     </span>
                   </button>
 
+                  <p className="mb-2 text-xs">
+                    {x.tags?.join(' · ')}
+                    {isOutOfStock(x) ? <b className="block">Stok habis</b> : isLowStock(x) && <b className="block">Stok menipis: {x.stock}</b>}
+                  </p>
+                  <button type="button" className="mb-2 min-h-11 text-sm underline" disabled={isOutOfStock(x)} onClick={() => customize(x.id)}>Racik sendiri</button>
+
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm">{x.blend}</p>
                     <button
                       type="button"
-                      disabled={isBoxFull}
+                      disabled={isBoxFull || isOutOfStock(x)}
                       onClick={() => addId(x.id)}
                       className="chip shrink-0 disabled:opacity-40"
                       style={{
@@ -281,7 +305,7 @@ export function Sections({
             <div className="grid grid-cols-3 gap-3">
               {SLOTS.map((i) => {
                 const id = box[i];
-                const x = id ? VARIANT_BY_ID.get(id) : undefined;
+                const x = id ? VARIANT_BY_ID.get(id as VariantId) : undefined;
                 return x ? (
                   <motion.button
                     key={`${i}-${x.id}`}
@@ -325,14 +349,10 @@ export function Sections({
             <button
               type="button"
               disabled={!isBoxFull}
-              onClick={() =>
-                setToast(
-                  `Simulasi demo: ${box.join(', ').toUpperCase()} · ${rp(breakdown.total)}. Tidak ada pesanan yang dikirim.`,
-                )
-              }
+              onClick={orderBox}
               className="cta mt-3 w-full disabled:opacity-40"
             >
-              {isBoxFull ? 'Simulasi Pesan' : `Isi ${slotsLeft} slot lagi`}
+              {isBoxFull ? 'Checkout kotak' : `Isi ${slotsLeft} slot lagi`}
             </button>
           </div>
         </section>
