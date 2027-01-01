@@ -106,8 +106,12 @@ export function Sections({
   filterCounts.set('all', variantsWithStock.length);
   filterCounts.set('fav', fav.length);
   for (const { variant } of variantsWithStock) {
-    filterCounts.set(variant.category, (filterCounts.get(variant.category) ?? 0) + 1);
-  }
+    if (variant.category) {
+  filterCounts.set(
+    variant.category,
+    (filterCounts.get(variant.category) ?? 0) + 1
+  );
+}
 
   const visibleVariants = variantsWithStock.filter(({ variant }) => {
     if (filter === 'fav') return fav.includes(variant.id);
@@ -209,7 +213,8 @@ export function Sections({
     if (prefetchedRef.current.has(id)) return;
     prefetchedRef.current.add(id);
     const img = new Image();
-    img.src = canSrc(id);
+    const src = canSrc(id);
+if (src) img.src = src;
   }, []);
 
   const creamStyle = useMemo(
