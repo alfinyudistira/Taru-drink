@@ -342,11 +342,11 @@
   }
 
   .bot {
-    filter: saturate(0.78) sepia(0.12);
+    filter: drop-shadow(0 14px 14px rgb(0 0 0 / .35));
   }
 
   .bot-back {
-    filter: saturate(0.7) sepia(0.14) blur(2px);
+    filter: saturate(0.85) blur(2px);
     opacity: 0.82;
   }
 
