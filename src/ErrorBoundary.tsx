@@ -127,7 +127,7 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
-  override componentDidCatch(error: Error, info: ErrorInfo) {
+  componentDidCatch(error: Error, info: ErrorInfo) {
     // Generate ID & track
     const record = trackErrorRecord({
       id: makeErrorId(),
@@ -156,7 +156,7 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error('[TARU] ErrorBoundary:', error, info);
   }
 
-  override componentDidUpdate(prevProps: Props) {
+  componentDidUpdate(prevProps: Props) {
     // Reset bila resetKey berubah — parent bisa force-clear
     if (
       this.state.hasError &&
@@ -166,13 +166,12 @@ export class ErrorBoundary extends Component<Props, State> {
     }
   }
 
-  override componentDidMount() {
+  componentDidMount() {
     if (this.state.hasError) {
       this.focusPrimaryAction();
     }
   }
 
-  override componentDidCatch_deprecated_placeholder?: never; // (not needed)
 
   private focusPrimaryAction = () => {
     // Focus retry button untuk keyboard user
@@ -221,7 +220,7 @@ export class ErrorBoundary extends Component<Props, State> {
     }
   };
 
-  override render() {
+  render() {
     if (!this.state.hasError) return this.props.children;
 
     const { error, errorId, count, copied, offline } = this.state;
