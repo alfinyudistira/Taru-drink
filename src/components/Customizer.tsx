@@ -131,16 +131,12 @@ function saveLastCustom(vid: string, custom: DrinkCustomization): void {
    Keyboard navigation for radiogroup (WAI-ARIA pattern)
    ============================================================ */
 
-interface RadioOpt<T extends string> {
+interface RadioOpt<T extends string | number> {
   id: T;
   disabled?: boolean;
 }
 
-/**
- * Navigasi keyboard radiogroup WAI-ARIA:
- * ArrowLeft/Up = sebelumnya, ArrowRight/Down = berikutnya, Home/End = awal/akhir.
- */
-function useRadioGroupNav<T extends string>(
+function useRadioGroupNav<T extends string | number>(
   options: readonly RadioOpt<T>[],
   value: T,
   onChange: (v: T) => void,
@@ -312,10 +308,10 @@ export function Customizer({
     sizeGroupRef,
   );
   const onSugarKeyDown = useRadioGroupNav(
-    SUGAR_OPTIONS,
-    custom.sugar,
-    (v) => setCustom((p) => ({ ...p, sugar: v })),
-    sugarGroupRef,
+  SUGAR_OPTIONS,
+  custom.sugar,
+  (v) => setCustom((p) => ({ ...p, sugar: v as typeof p.sugar })), // atau langsung v kalau sudah match
+  sugarGroupRef,
   );
   const onIceKeyDown = useRadioGroupNav(
     ICE_OPTIONS,
