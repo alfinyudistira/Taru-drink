@@ -715,13 +715,15 @@
     animation: wipe 0.7s var(--ease-out-expo) both;
   }
 
-  .reveal {
+    .reveal {
     clip-path: inset(0 0 100% 0);
     translate: 0 24px;
     transition:
       clip-path 0.8s var(--ease-out-expo),
       translate 0.8s var(--ease-out-quint);
+    transition-delay: var(--stagger, 0ms);
   }
+
 
   .shown .reveal {
     clip-path: inset(-10% 0);
