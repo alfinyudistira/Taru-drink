@@ -1,84 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  clearCart,
-  loadCart,
-  removeCartItem,
-  saveCart,
-  subscribeCart,
-  updateCartQty,
-  upsertCartItem,
-} from '../services/cart';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadCart, removeCartItem, saveCart, subscribeCart, updateCartQty, upsertCartItem } from '../services/cart';
 import type { CartItem } from '../types/domain';
 
-export interface UseCartResult {
-  items: CartItem[];
-  itemCount: number;
-  subtotal: number;
+export function useCart() {
+  const [items, setItems] = useState<CartItem[]>(loadCart);
+  const ref = useRef(items);
+  const sync = useCallback((next: CartItem[]) => { ref.current = next; setItems(next); }, []);
+  useEffect(() => subscribeCart(sync), [sync]);
 
-  /** Tambah item (merge qty kalau key sama) → return array baru */
-  upsert: (item: CartItem) => CartItem[];
+  // Simpan di luar updater React agar tidak ada efek samping ganda.
+  const apply = useCallback((fn: (prev: CartItem[]) => CartItem[]) => {
+    const next = fn(ref.current);
+    sync(next);
+    saveCart(next);
+  }, [sync]);
 
-  /** Update qty; qty ≤ 0 → remove */
-  setQty: (key: string, qty: number) => CartItem[];
+  const upsert = useCallback((item: CartItem) => apply((p) => upsertCartItem(p, item)), [apply]);
+  const setQty = useCallback((key: string, qty: number) => apply((p) => updateCartQty(p, key, qty)), [apply]);
+  const remove = useCallback((key: string) => apply((p) => removeCartItem(p, key)), [apply]);
+  const clear = useCallback(() => apply(() => []), [apply]);
+  const itemCount = items.reduce((sum, i) => sum + i.qty, 0);
+  const current = useCallback(() => ref.current, []);
 
-  /** Hapus 1 item */
-  remove: (key: string) => CartItem[];
-
-  /** Kosongkan cart */
-  clear: () => CartItem[];
+  return { items, itemCount, upsert, setQty, remove, clear, current };
 }
 
-export function useCart(): UseCartResult {
-  const [items, setItems] = useState<CartItem[]>(() => loadCart());
-
-  // Cross-tab sync + same-tab notify
-  useEffect(() => subscribeCart(setItems), []);
-
-  const upsert = useCallback((item: CartItem): CartItem[] => {
-    let next: CartItem[] = [];
-    setItems((prev) => {
-      next = upsertCartItem(prev, item);
-      saveCart(next);
-      return next;
-    });
-    return next;
-  }, []);
-
-  const setQty = useCallback((key: string, qty: number): CartItem[] => {
-    let next: CartItem[] = [];
-    setItems((prev) => {
-      next = updateCartQty(prev, key, qty);
-      saveCart(next);
-      return next;
-    });
-    return next;
-  }, []);
-
-  const remove = useCallback((key: string): CartItem[] => {
-    let next: CartItem[] = [];
-    setItems((prev) => {
-      next = removeCartItem(prev, key);
-      saveCart(next);
-      return next;
-    });
-    return next;
-  }, []);
-
-  const clear = useCallback((): CartItem[] => {
-    clearCart();
-    setItems([]);
-    return [];
-  }, []);
-
-  const itemCount = useMemo(
-    () => items.reduce((sum, item) => sum + item.qty, 0),
-    [items],
-  );
-
-  const subtotal = useMemo(
-    () => items.reduce((sum, item) => sum + item.unitPrice * item.qty, 0),
-    [items],
-  );
-
-  return { items, itemCount, subtotal, upsert, setQty, remove, clear };
-}
+export type UseCartResult = ReturnType<typeof useCart>;

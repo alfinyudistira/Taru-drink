@@ -47,7 +47,7 @@ export function useCurtain(total = 3, reduce = false, initialIndex = 0) {
   const count = Math.max(1, Math.floor(total));
   const uid = useRef(1);
   const mounted = useRef(true);
-  const anims = useRef>(new Map());
+  const anims = useRef<Map<number, RunningAnim>>(new Map());
 
   const [layers, setLayers] = useState<Layer[]>(() => [
     { id: 0, i: mod(initialIndex, count), dir: 0, p: motionValue(1) },
