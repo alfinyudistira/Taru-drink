@@ -402,7 +402,7 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
           }
         >
           {/* Sisi logam kiri & kanan + inti silinder 3D (posisi responsif di tepi kaleng) */}
-          {!reduce && (
+          {false && !reduce && (
             <>
               <div
                 aria-hidden="true"
