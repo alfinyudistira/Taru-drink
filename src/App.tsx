@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import Lenis from 'lenis';
 import { PRICE, formatIDR, isOutOfStock, variants } from './data/variants';
-import { canSrc } from './data/assets';
+import { preloadCan } from './data/assets';
 import { useCart } from './hooks/useCart';
 import { stockOf, syncWishlist } from './services/club';
 import { total as boxTotal } from './components/Shared';
@@ -402,11 +402,11 @@ function AppContent() {
       triggeredRef.current = true;
 
       const currentId = variants[safeIndex]?.id;
-      for (const variant of variants) {
-        if (variant.id === currentId) continue;
-        const img = new Image();
-        img.src = canSrc(variant.id);
-      }
+
+for (const variant of variants) {
+  if (variant.id === currentId) continue;
+  preloadCan(variant.id);
+}
     };
 
     const opts: AddEventListenerOptions = { once: true, passive: true };
