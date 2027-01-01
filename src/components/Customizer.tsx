@@ -221,7 +221,6 @@ export function Customizer({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  aria-pressed={selected}
                   disabled={opt.disabled}
                   onClick={() => setCustom((p) => ({ ...p, size: opt.id }))}
                   className={`rounded-xl border px-3 py-2.5 text-center text-sm transition-colors disabled:opacity-40 ${
@@ -256,7 +255,6 @@ export function Customizer({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  aria-pressed={selected}
                   onClick={() => setCustom((p) => ({ ...p, sugar: opt.id }))}
                   className={`min-h-10 rounded-xl border text-xs font-medium transition-colors ${
                     selected
@@ -289,7 +287,6 @@ export function Customizer({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  aria-pressed={selected}
                   onClick={() => setCustom((p) => ({ ...p, ice: opt.id }))}
                   className={`min-h-10 rounded-xl border px-2 text-xs font-medium transition-colors ${
                     selected
