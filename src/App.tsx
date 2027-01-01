@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Menu, Package, Redo2, Search, Undo2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Menu, Package, Redo2, Search, ShoppingBag, Undo2, X } from 'lucide-react';
 import Lenis from 'lenis';
-import { PRICE, formatIDR, variants } from './data/variants';
+import { PRICE, formatIDR, getVariantById, isOutOfStock, variants } from './data/variants';
+import { useCart } from './hooks/useCart';
+import { stockOf, syncWishlist } from './services/club';
+import { createCartItemFromPreset } from './services/cart';
+import { Customizer } from './components/Customizer';
+import { Shop, type ShopTab } from './components/Shop';
+import type { CartItem, VariantId } from './types/domain';
 import { useCurtain, type Geo, type Layer } from './hooks/useCurtain';
 import { Front, Scene } from './components/Scene';
 import { Fx } from './components/Fx';
@@ -67,7 +73,7 @@ interface BoxHistory {
 
 export default function App() {
   const reduce = !!useReducedMotion();
-  const { layers, push, settle, cancel, go } = useCurtain(variants.length, reduce);
+  const { layers, push, settle, cancel, go, jump } = useCurtain(variants.length, reduce);
   const top = layers[layers.length - 1];
   const topIndex = top?.i ?? 0;
   const safeIndex = topIndex >= 0 && topIndex < variants.length ? topIndex : 0;
@@ -106,6 +112,55 @@ export default function App() {
   const [modal, setModal] = useState<ModalName>(null);
   const [pick, setPick] = useState<{ name: string; note: string; side: number } | null>(null);
   const [announce, setAnnounce] = useState('');
+
+  const cart = useCart();
+  const [shop, setShop] = useState<ShopTab | null>(null);
+  const [racik, setRacik] = useState<VariantId | null>(null);
+
+  // Batasi jumlah di keranjang sesuai stok varian.
+  const fits = (id: VariantId, extra: number) => {
+    const stock = stockOf(id);
+    const used = cart.current().filter((i) => i.variantId === id).reduce((n, i) => n + i.qty, 0);
+    if (used + extra <= stock) return true;
+    setToast(`Stok ${id.toUpperCase()} tinggal ${stock}`);
+    return false;
+  };
+  const addToCart = (item: CartItem) => {
+    if (!fits(item.variantId, item.qty)) return false;
+    const old = cart.current().find((i) => i.key === item.key);
+    if ((old?.qty ?? 0) + item.qty > 20) {
+      setToast('Maksimal 20 per racikan');
+      return false;
+    }
+    cart.upsert(item);
+    setToast('Masuk keranjang');
+    return true;
+  };
+  const setCartQty = (key: string, qty: number) => {
+    const item = cart.current().find((i) => i.key === key);
+    if (item && (qty < item.qty || fits(item.variantId, qty - item.qty))) cart.setQty(key, qty);
+  };
+  const orderBox = () => {
+    const ids = historyRef.current.present as VariantId[];
+    const ok = ids.every((id) => fits(id, ids.filter((x) => x === id).length));
+    if (!ok) return;
+    ids.forEach((id) => cart.upsert(createCartItemFromPreset(id)));
+    setBox([]);
+    setShop('cart');
+  };
+
+  useEffect(() => { syncWishlist(fav); }, [fav]);
+
+  // Tautan langsung: /#rimba membuka varian RIMBA.
+  useEffect(() => {
+    const open = () => {
+      const i = variants.findIndex((x) => `#${x.id}` === window.location.hash);
+      if (i >= 0) jump(i);
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, [jump]);
 
   const px = useMotionValue(0);
   const py = useMotionValue(0);
@@ -235,14 +290,14 @@ export default function App() {
   }, [reduce]);
 
   useEffect(() => {
-    const locked = Boolean(modal || mobileNav);
+    const locked = Boolean(modal || mobileNav || shop || racik);
     if (locked) lenis.current?.stop();
     else lenis.current?.start();
     document.documentElement.style.overflow = locked ? 'hidden' : '';
     return () => {
       document.documentElement.style.overflow = '';
     };
-  }, [modal, mobileNav]);
+  }, [modal, mobileNav, shop, racik]);
 
   /* ---------------- Scroll restoration ---------------- */
 
@@ -682,6 +737,10 @@ export default function App() {
               </motion.b>
             )}
           </button>
+          <button type="button" onClick={() => setShop('cart')} aria-label={`Keranjang, ${cart.itemCount} item`} className="relative grid h-11 w-11 place-items-center">
+            <ShoppingBag size={19} />
+            {cart.itemCount > 0 && <b className="absolute right-0 top-0 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent text-[10px] text-accent-fg">{cart.itemCount}</b>}
+          </button>
           <button
             ref={menuBtnRef}
             type="button"
@@ -803,6 +862,7 @@ export default function App() {
           </h1>
           <p className="note text-sm text-muted">{v.note}</p>
           <p className="micro">330 ml · 0% Alkohol</p>
+          <button type="button" onClick={() => setRacik(v.id)} disabled={isOutOfStock({ ...v, stock: stockOf(v.id) })} className="min-h-11 text-sm underline">Racik sendiri</button>
           <button
             type="button"
             onClick={() => (box.length >= 3 ? scrollToId('kotak') : addId(v.id))}
@@ -882,8 +942,10 @@ export default function App() {
 
       {/* Fx, Sections & Modal */}
       {!loading && <Fx reduce={reduce} variant={safeIndex} color={v.accent} />}
-      <Sections {...shared} about={() => setModal('about')} />
-      <Modal name={modal} close={() => setModal(null)} {...shared} />
+      <Sections {...shared} about={() => setModal('about')} customize={setRacik} orderBox={orderBox} />
+      <Modal name={modal} close={() => setModal(null)} {...shared} toast={toast} />
+      <Customizer open={racik !== null} variantId={racik ?? v.id} onClose={() => setRacik(null)} onAddToCart={addToCart} />
+      {shop && <Shop tab={shop} setTab={setShop} close={() => setShop(null)} cart={cart} add={addToCart} setQty={setCartQty} toast={toast} setToast={setToast} />}
 
       {/* Toast */}
       <div
