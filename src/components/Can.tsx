@@ -17,10 +17,12 @@ import {
   useMotionValue,
   useReducedMotion,
   useTransform,
+  type MotionValue,
 } from 'framer-motion';
 import type { Geo, Layer } from '../hooks/useCurtain';
 import { variants } from '../data/variants';
 import { canSrc } from '../data/assets';
+import Can3D from './Can3D';
 
 // ---------- Constants ----------
 const FLIP_SPRING = {
@@ -36,29 +38,13 @@ const TILT_SPRING = {
   damping: 14,
 } as const;
 
-const FACE_STYLE: CSSProperties = {
-  backfaceVisibility: 'hidden',
-  WebkitBackfaceVisibility: 'hidden',
-};
-
 const PERSPECTIVE_STYLE: CSSProperties = { perspective: 1400 };
 
-const INNER_3D_STYLE: CSSProperties = {
-  transformStyle: 'preserve-3d',
-  willChange: 'transform',
-};
-
-const SHEEN_BG_STYLE: CSSProperties = {
-  backgroundSize: '240% 100%',
-  backgroundRepeat: 'no-repeat',
-};
-
-const CAN_DEPTH = 26;        // setengah ketebalan visual silinder (px)
-const SWIPE_THRESHOLD = 42;  // px untuk drag-to-flip (saat disableDrag={false})
+const SWIPE_THRESHOLD = 42;
 const HAPTIC_MS = 8;
 const BACK_PRELOAD_DELAY = 1200;
 
-// ---------- Sub-component ----------
+// ---------- Shot (untuk bottom layer 2D saat transisi) ----------
 interface ShotProps {
   layer: Layer;
   geo: RefObject<Geo>;
@@ -67,7 +53,6 @@ interface ShotProps {
   isTop: boolean;
 }
 
-/** Kaleng baru tersingkap tepat saat tepi tirai melintasinya. */
 function Shot({ layer, geo, reduce, back, isTop }: ShotProps) {
   const v = variants[layer.i] ?? variants[0];
   const src = v ? canSrc(v.id, back) : undefined;
@@ -77,7 +62,10 @@ function Shot({ layer, geo, reduce, back, isTop }: ShotProps) {
     if (!g || !layer.dir || p >= 1) return 1;
     const edge = layer.dir > 0 ? g.w * (1 - p) : g.w * p;
     const span = g.right - g.left || 1;
-    return Math.min(1, Math.max(0, (layer.dir > 0 ? g.right - edge : edge - g.left) / span));
+    return Math.min(
+      1,
+      Math.max(0, (layer.dir > 0 ? g.right - edge : edge - g.left) / span),
+    );
   });
 
   const clipPath = useTransform(q, (n) => {
@@ -88,7 +76,9 @@ function Shot({ layer, geo, reduce, back, isTop }: ShotProps) {
       : `inset(-5% ${pct}% -5% -10%)`;
   });
 
-  const opacity = useTransform(layer.p, (p) => (reduce && layer.dir ? Math.min(1, p) : 1));
+  const opacity = useTransform(layer.p, (p) =>
+    reduce && layer.dir ? Math.min(1, p) : 1,
+  );
 
   if (!src) return null;
 
@@ -106,13 +96,65 @@ function Shot({ layer, geo, reduce, back, isTop }: ShotProps) {
   );
 }
 
+// ---------- TopCan (Can3D dengan curtain clip) ----------
+interface TopCanProps {
+  layer: Layer;
+  geo: RefObject<Geo>;
+  reduce: boolean;
+  frontSrc: string | undefined;
+  backSrc: string | undefined;
+  rotY: MotionValue<number>;
+  pointerX: MotionValue<number>;
+}
+
+function TopCan({
+  layer,
+  geo,
+  reduce,
+  frontSrc,
+  backSrc,
+  rotY,
+  pointerX,
+}: TopCanProps) {
+  const q = useTransform(layer.p, (p) => {
+    const g = geo.current;
+    if (!g || !layer.dir || p >= 1) return 1;
+    const edge = layer.dir > 0 ? g.w * (1 - p) : g.w * p;
+    const span = g.right - g.left || 1;
+    return Math.min(
+      1,
+      Math.max(0, (layer.dir > 0 ? g.right - edge : edge - g.left) / span),
+    );
+  });
+
+  const clipPath = useTransform(q, (n) => {
+    if (reduce || n >= 1) return 'none';
+    const pct = (1 - n) * 100;
+    return layer.dir > 0
+      ? `inset(-5% -10% -5% ${pct}%)`
+      : `inset(-5% ${pct}% -5% -10%)`;
+  });
+
+  const opacity = useTransform(layer.p, (p) =>
+    reduce && layer.dir ? Math.min(1, p) : 1,
+  );
+
+  return (
+    <motion.div className="absolute inset-0" style={{ clipPath, opacity }}>
+      <Can3D
+        frontSrc={frontSrc}
+        backSrc={backSrc}
+        rotY={rotY}
+        pointerX={pointerX}
+      />
+    </motion.div>
+  );
+}
+
 // ---------- Imperative API ----------
 export interface CanHandle {
-  /** Balik sisi kaleng. */
   flip: () => void;
-  /** Set sisi secara eksplisit. */
   setSide: (side: 'front' | 'back') => void;
-  /** Baca sisi sekarang. */
   getSide: () => 'front' | 'back';
 }
 
@@ -121,13 +163,9 @@ export interface CanProps {
   geo: RefObject<Geo>;
   reduce: boolean;
   tilt: number;
-  /** Ref untuk kontrol imperatif (opsional). */
   handleRef?: Ref<CanHandle>;
-  /** Terpanggil setelah animasi flip selesai + sisi stabil. */
   onSideChange?: (side: 'front' | 'back') => void;
-  /** Hook untuk sound effect — panggil saat flip trigger. */
   onFlipSound?: (side: 'front' | 'back') => void;
-  /** Default true agar swipe horizontal tetap milik navigasi varian di stage. */
   disableDrag?: boolean;
 }
 
@@ -154,8 +192,12 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
 
     const top = layers[layers.length - 1];
     const topId = top?.id;
-    const activeVariant = (top ? variants[top.i] : undefined) ?? variants[0];
-    const visibleLayers = layers.slice(-2);
+    const topVariant = top ? variants[top.i] : undefined;
+    const activeVariant = topVariant ?? variants[0];
+    const bottomLayers = layers.slice(0, -1);
+
+    const frontSrc = topVariant ? canSrc(topVariant.id, false) : undefined;
+    const backSrc = topVariant ? canSrc(topVariant.id, true) : undefined;
 
     const setRefs = useCallback(
       (node: HTMLDivElement | null) => {
@@ -172,10 +214,6 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
     const liftScale = useTransform(rotY, [0, 90, 180], [1, 1.045, 1]);
     const shadowScaleX = useTransform(rotY, [0, 90, 180], [1, 0.72, 1]);
     const shadowOpacity = useTransform(rotY, [0, 90, 180], [0.58, 0.38, 0.58]);
-    const sheenX = useTransform(rotY, [0, 180], ['0%', '100%']);
-    const sheenOpacity = useTransform(rotY, [0, 45, 90, 135, 180], [0, 0.34, 0.14, 0.34, 0]);
-    const pointerSheenX = useTransform(pointerX, [0, 1], ['100%', '0%']);
-    const pointerSheenOpacity = useTransform(rotY, [0, 90, 180], [0, 0.04, 0]);
 
     // ---- Flip animation ----
     const lastSideRef = useRef<'front' | 'back'>('front');
@@ -194,7 +232,11 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
           if (lastSideRef.current === nextSide) return;
           lastSideRef.current = nextSide;
 
-          if (!reduce && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+          if (
+            !reduce &&
+            typeof navigator !== 'undefined' &&
+            'vibrate' in navigator
+          ) {
             try {
               navigator.vibrate(HAPTIC_MS);
             } catch {
@@ -210,7 +252,10 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
     // ---- Preload sisi belakang setelah LCP aman ----
     useEffect(() => {
       if (backReady) return;
-      const timer = window.setTimeout(() => setBackReady(true), BACK_PRELOAD_DELAY);
+      const timer = window.setTimeout(
+        () => setBackReady(true),
+        BACK_PRELOAD_DELAY,
+      );
       return () => clearTimeout(timer);
     }, [backReady]);
 
@@ -265,7 +310,7 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
       [applyBack, back, toggleFlip],
     );
 
-    // ---- Optional drag-to-flip + pointer-tracking sheen ----
+    // ---- Optional drag-to-flip + pointer tracking ----
     const dragStart = useRef<{ x: number; pointerId: number } | null>(null);
     const justDraggedRef = useRef(false);
 
@@ -291,7 +336,8 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
           pointerX.set(Math.min(1, Math.max(0, x)));
         }
 
-        if (!dragStart.current || dragStart.current.pointerId !== e.pointerId) return;
+        if (!dragStart.current || dragStart.current.pointerId !== e.pointerId)
+          return;
         const dx = e.clientX - dragStart.current.x;
         if (!dragging && Math.abs(dx) > 6) setDragging(true);
       },
@@ -300,7 +346,8 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
 
     const endDrag = useCallback(
       (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
-        if (!dragStart.current || dragStart.current.pointerId !== e.pointerId) return;
+        if (!dragStart.current || dragStart.current.pointerId !== e.pointerId)
+          return;
         const dx = e.clientX - dragStart.current.x;
         dragStart.current = null;
         setDragging(false);
@@ -353,9 +400,10 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
 
     // ---- Render ----
     const variantName = activeVariant?.name ?? 'TARU';
-    const sideTint = activeVariant?.bg ?? '#5a2e17';
     const sideLabel = back ? 'belakang' : 'depan';
-    const actionHint = disableDrag ? 'Ketuk atau tekan Enter' : 'Ketuk, geser, atau tekan Enter';
+    const actionHint = disableDrag
+      ? 'Ketuk atau tekan Enter'
+      : 'Ketuk, geser, atau tekan Enter';
 
     return (
       <motion.div
@@ -384,138 +432,54 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
           {back ? 'ketuk untuk lihat depan' : 'ketuk untuk balik kaleng'}
         </span>
 
-        {/* Shadow lantai tunggal — di luar Shot agar tidak dobel / hilang mendadak saat swipe */}
         <motion.div
           aria-hidden="true"
           className="can-shadow"
           style={
-            reduce ? undefined : { scaleX: shadowScaleX, opacity: shadowOpacity }
+            reduce
+              ? undefined
+              : { scaleX: shadowScaleX, opacity: shadowOpacity }
           }
         />
 
         <motion.div
           className="relative h-full w-full"
-          style={
-            reduce
-              ? undefined
-              : { ...INNER_3D_STYLE, rotateY: rotY, scale: liftScale }
-          }
+          style={reduce ? undefined : { scale: liftScale }}
         >
-          {/* Sisi logam kiri & kanan + inti silinder 3D (posisi responsif di tepi kaleng) */}
-          {false && !reduce && (
-            <>
-              <div
-                aria-hidden="true"
-                className="can-edge"
-                style={{
-                  left: `calc(13% - ${CAN_DEPTH}px)`,
-                  right: 'auto',
-                  width: CAN_DEPTH * 2,
-                  transformOrigin: 'center',
-                  transform: 'rotateY(-90deg)',
-                  background: `linear-gradient(180deg, #b8b3ab 0%, ${sideTint} 8%, ${sideTint} 92%, #8e8982 100%)`,
-                }}
-              />
-              <div
-                aria-hidden="true"
-                className="can-edge"
-                style={{
-                  left: 'auto',
-                  right: `calc(13% - ${CAN_DEPTH}px)`,
-                  width: CAN_DEPTH * 2,
-                  transformOrigin: 'center',
-                  transform: 'rotateY(90deg)',
-                  background: `linear-gradient(180deg, #d7d2ca 0%, ${sideTint} 8%, ${sideTint} 92%, #a29d95 100%)`,
-                }}
-              />
-              <div
-                aria-hidden="true"
-                className="can-core"
-                style={{
-                  background: `linear-gradient(90deg, color-mix(in srgb, ${sideTint} 72%, #000), color-mix(in srgb, ${sideTint} 86%, #fff), color-mix(in srgb, ${sideTint} 72%, #000))`,
-                }}
-              />
-            </>
-          )}
-
-          {/* Sisi depan */}
-          <div
-            aria-hidden={back}
-            className="absolute inset-0"
-            style={{
-              ...FACE_STYLE,
-              transform: reduce ? 'none' : `translateZ(${CAN_DEPTH}px)`,
-              opacity: reduce ? (back ? 0 : 1) : 1,
-            }}
-          >
-            {visibleLayers.map((l) => (
+          {/* Bottom layers: 2D Shot (hanya saat transisi, biar kaleng lama tetap keliatan di balik tirai) */}
+          {!reduce &&
+            bottomLayers.map((l) => (
               <Shot
                 key={l.id}
                 layer={l}
                 geo={geo}
                 reduce={reduce}
                 back={false}
-                isTop={l.id === topId}
+                isTop={false}
               />
             ))}
-            {!reduce && (
-              <>
-                <motion.div
-                  aria-hidden="true"
-                  className="can-sheen"
-                  style={{
-                    ...SHEEN_BG_STYLE,
-                    opacity: sheenOpacity,
-                    backgroundPositionX: sheenX,
-                  }}
-                />
-                <motion.div
-                  aria-hidden="true"
-                  className="can-sheen"
-                  style={{
-                    ...SHEEN_BG_STYLE,
-                    opacity: pointerSheenOpacity,
-                    backgroundPositionX: pointerSheenX,
-                    mixBlendMode: 'overlay',
-                  }}
-                />
-              </>
-            )}
-          </div>
 
-          {/* Sisi belakang */}
-          {backReady && (
-            <div
-              aria-hidden={!back}
-              className="absolute inset-0"
-              style={{
-                ...FACE_STYLE,
-                transform: reduce ? 'none' : `rotateY(180deg) translateZ(${CAN_DEPTH}px)`,
-                opacity: reduce ? (back ? 1 : 0) : 1,
-              }}
-            >
-              {visibleLayers.map((l) => (
-                <Shot
-                  key={l.id}
-                  layer={l}
-                  geo={geo}
-                  reduce={reduce}
-                  back={true}
-                  isTop={l.id === topId}
-                />
-              ))}
-              {!reduce && (
-                <motion.div
-                  aria-hidden="true"
-                  className="can-sheen"
-                  style={{
-                    ...SHEEN_BG_STYLE,
-                    opacity: sheenOpacity,
-                    backgroundPositionX: sheenX,
-                  }}
-                />
-              )}
-            </div>
+          {/* Top layer: Can3D dengan curtain clip */}
+          {!reduce && top && (
+            <TopCan
+              layer={top}
+              geo={geo}
+              reduce={reduce}
+              frontSrc={frontSrc}
+              backSrc={backReady || back ? backSrc : undefined}
+              rotY={rotY}
+              pointerX={pointerX}
+            />
+          )}
+
+          {/* Reduced-motion fallback: 2D image */}
+          {reduce && (
+            <img
+              src={back ? backSrc : frontSrc}
+              alt=""
+              draggable={false}
+              className="can-img"
+            />
           )}
         </motion.div>
       </motion.div>
