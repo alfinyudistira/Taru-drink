@@ -479,7 +479,7 @@ export function Fx({ reduce, variant, color }: FxProps) {
       canvas.style.opacity = String(fade);
 
       // Warna interpolasi halus antar varian
-      const t = Math.min(1, (performance.now() - ink.current.start) / COLOR_LERP_MS);
+      const t = Math.min(1, (now - ink.current.start) / COLOR_LERP_MS);
       const liveColor = lerpColor(ink.current.prev, ink.current.current, t);
 
       ctx.clearRect(0, 0, vw, vh);
