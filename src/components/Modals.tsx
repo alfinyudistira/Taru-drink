@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { variants } from '../data/variants';
+import { canSrc } from '../data/assets';
 import { rp, total, type Shared } from './Shared';
 export type ModalName = 'search' | 'box' | 'about' | null;
 export function Modal({ name, close, box, fav, select }: Shared & { name: ModalName; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null), [q, setQ] = useState('');
   useEffect(() => { const d = ref.current!; if (name && !d.open) { setQ(''); d.showModal(); } if (!name && d.open) d.close(); }, [name]);
   const found = variants.map((v, i) => ({ v, i })).filter(({ v }) => `${v.name} ${v.blend} ${v.parts.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()));
-  const row = (i: number) => { const v = variants[i]; return <button key={v.id} onClick={() => { select(i); scrollTo({ top: 0, behavior: 'smooth' }); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-current/20 p-3 text-left"><i className="h-4 w-4 shrink-0 rounded-full" style={{ background: v.accent }} /><span><b className="block font-serif text-lg">{v.name}</b><span className="text-sm">{v.blend}</span></span></button>; };
+  const row = (i: number) => { const v = variants[i]; return <button key={v.id} onClick={() => { select(i); scrollTo({ top: 0, behavior: 'smooth' }); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-current/20 p-3 text-left"><img src={canSrc(v.id)} alt="" className="can-thumb h-14 shrink-0" /><span><b className="block text-base">{v.name}</b><span className="text-sm">{v.blend}</span></span></button>; };
   return (
     <dialog ref={ref} onClose={close} onClick={e => { if (e.target === ref.current) close(); }} data-lenis-prevent aria-label="Panel TARU">
       <div className="grid gap-3 p-5">

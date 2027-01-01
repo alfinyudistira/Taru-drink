@@ -1,7 +1,8 @@
 import { motion } from 'framer-motion';
 import { Heart, X } from 'lucide-react';
 import { variants } from '../data/variants';
-import { botanicals } from './Botanicals';
+import { bit } from './Bit';
+import { canSrc } from '../data/assets';
 import { rp, total, type Shared } from './Shared';
 const STEPS = [['Seleksi botani', 'Kopi ceri, daun, dan rimpang dipilih saat aromanya penuh.'], ['Seduh dingin', 'Hingga 18 jam di suhu rendah, supaya rasa keluar pelan tanpa getir.'], ['Karbonasi mikro', 'Gelembung halus ditambahkan terakhir agar wangi tetap utuh.']];
 export function Sections({ box, setBox, addId, fav, setFav, select, current, setToast, about }: Shared & { about: () => void }) {
@@ -15,9 +16,9 @@ export function Sections({ box, setBox, addId, fav, setFav, select, current, set
           <article key={x.id} className="card group w-[78%] shrink-0 snap-center md:w-auto" style={{ background: x.bg, color: x.ink }}>
             <div className="flex items-start justify-between"><h3 className="display text-6xl" style={{ color: x.accent }}>{x.name}</h3><button aria-pressed={fav.includes(x.id)} aria-label={`Favoritkan ${x.name}`} onClick={() => setFav(fav.includes(x.id) ? fav.filter(f => f !== x.id) : [...fav, x.id])} className="grid h-11 w-11 place-items-center"><Heart size={18} fill={fav.includes(x.id) ? 'currentColor' : 'none'} /></button></div>
             <button onClick={() => { select(i); scrollTo({ top: 0, behavior: 'smooth' }); }} aria-label={`Lihat ${x.name} di panggung`} className="relative mx-auto my-4 block h-64 w-full">
-              <span className="mini" style={{ background: x.label, color: x.id === 'kala' ? '#3A1C0C' : '#F8EEE2' }}><b>TARU</b><em>{x.name}</em><small>330 ml</small></span>
-              <span className="absolute left-2 top-6 w-20 -rotate-12 transition-transform duration-500 group-hover:-translate-y-3">{botanicals[x.id][0]}</span>
-              <span className="absolute bottom-4 right-3 w-16 rotate-12 transition-transform duration-500 group-hover:translate-y-2">{botanicals[x.id][1]}</span>
+              <img src={canSrc(x.id)} alt="" loading="lazy" className="can-thumb mx-auto h-full" />
+              <span className="absolute left-2 top-6 w-20 -rotate-12 transition-transform duration-500 group-hover:-translate-y-3">{bit(x.id, 0)}</span>
+              <span className="absolute bottom-4 right-3 w-16 rotate-12 transition-transform duration-500 group-hover:translate-y-2">{bit(x.id, 1)}</span>
             </button>
             <div className="flex items-center justify-between gap-3"><p className="text-sm">{x.blend}</p><button onClick={() => addId(x.id)} className="chip shrink-0" style={{ background: x.accent, color: x.accentFg, borderColor: x.accent }}>+ Kotak</button></div>
           </article>))}</div>
@@ -41,7 +42,7 @@ export function Sections({ box, setBox, addId, fav, setFav, select, current, set
           <div className="mt-6 flex flex-wrap gap-2">{variants.map(x => <button key={x.id} disabled={box.length >= 3} onClick={() => addId(x.id)} className="chip disabled:opacity-40">+ {x.name}</button>)}</div></div>
         <div>
           <div className="grid grid-cols-3 gap-3">{[0, 1, 2].map(i => { const x = variants.find(a => a.id === box[i]); return x
-            ? <motion.button key={i + x.id} initial={{ y: -16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} onClick={() => setBox(box.filter((_, k) => k !== i))} aria-label={`Keluarkan ${x.name}`} className="relative aspect-[1/2] rounded-2xl font-serif text-lg" style={{ background: x.label, color: x.id === 'kala' ? '#3A1C0C' : '#F8EEE2', boxShadow: `0 16px 24px -12px ${x.shadow}` }}>{x.name}<X size={14} className="absolute right-2 top-2" /></motion.button>
+            ? <motion.button key={i + x.id} initial={{ y: -16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} onClick={() => setBox(box.filter((_, k) => k !== i))} aria-label={`Keluarkan ${x.name}`} className="relative aspect-[1/2]"><img src={canSrc(x.id)} alt="" className="can-thumb h-full w-full object-contain" /><X size={14} className="absolute right-0 top-0" /></motion.button>
             : <div key={i} className="grid aspect-[1/2] place-items-center rounded-2xl border border-dashed border-current/40 text-xs">Slot {i + 1}</div>; })}</div>
           <p className="mt-5 flex justify-between"><span>{box.length}/3 · Estimasi Demo</span><b>{rp(total(box.length))}</b></p>
           <button disabled={box.length < 3} onClick={() => setToast(`Simulasi demo: ${box.join(', ').toUpperCase()} · ${rp(79000)}. Tidak ada pesanan yang dikirim.`)} className="cta mt-3 w-full disabled:opacity-40">{box.length < 3 ? `Isi ${3 - box.length} slot lagi` : 'Simulasi Pesan'}</button>
