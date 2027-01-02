@@ -53,6 +53,8 @@ def render(k,back):
     el(1,ry,(238,236,232,255)); el(.95,ry+3,(120,116,110,255)); el(.9,ry+6,(196,192,186,255)); el(.62,ry+8,(170,166,160,255))
     d.rounded_rectangle((cx-62,top+ry-4,cx+62,top+ry+38),20,fill=(222,219,212,255),outline=(110,105,100,255),width=5)
     d.ellipse((cx-28,top+ry+8,cx+28,top+ry+28),fill=(140,135,128,255))
+    m=Image.new('L',(W,H),255); e=ImageDraw.Draw(m); e.rectangle((0,0,W,top+ry),fill=0); e.ellipse((cx-r0,top+ry*.1,cx+r0,top+ry*1.9),fill=255)
+    img.putalpha(Image.fromarray(np.minimum(np.array(img.getchannel('A')),np.array(m))))   # buang ujung lancip
     img.resize((600,1200),Image.LANCZOS).save(f'src/assets/{k}-can{"-back" if back else ""}.webp',quality=88,method=6)
 for k in V:
     for b in (0,1): render(k,b)
