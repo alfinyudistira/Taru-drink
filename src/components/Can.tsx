@@ -21,7 +21,7 @@ import {
 import type { Geo, Layer } from '../hooks/useCurtain';
 import { variants } from '../data/variants';
 import { canSrc } from '../data/assets';
-import Can3D from './Can3D';
+import CanSpin from './CanSpin';
 
 // ---------- Constants ----------
 const FLIP_SPRING = {
@@ -320,16 +320,7 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
           className="relative h-full w-full"
           style={reduce ? undefined : { scale: liftScale }}
         >
-          {/* Satu instance Can3D saja: tanpa tumpukan 2D lama & tanpa clipPath glitch */}
-          {!reduce && (
-            <Can3D
-              frontSrc={frontSrc}
-              backSrc={backSrc}
-              preloadSrcs={variants.flatMap((v) => [canSrc(v.id, false), canSrc(v.id, true)]).filter((s): s is string => Boolean(s))}
-              rotY={rotY}
-              pointerX={pointerX}
-            />
-          )}
+          {!reduce && <CanSpin id={activeVariant.id} rotY={rotY} />}
 
           {/* Reduced-motion fallback: 2D image */}
           {reduce && (
