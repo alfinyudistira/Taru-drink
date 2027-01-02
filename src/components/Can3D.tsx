@@ -12,13 +12,13 @@ export interface Can3DProps {
   pointerX?: MotionValue<number>;
 }
 
+// Bentuk asli kaleng 330 ml TARU (sesuai kartu "Pilih kalengmu")
 const R = 0.88;
 const BODY_H = 2.88;
 const HALF_H = BODY_H / 2;
 const STATIC_DROPLETS = 220;
 const DRIPPING_DROPS = 24;
 
-// Cache global tekstur yang sudah dipotong supaya tidak pernah hilang/reload saat pindah varian
 const textureCache = new Map<string, THREE.Texture>();
 const loader = new THREE.TextureLoader();
 
@@ -83,13 +83,13 @@ function CondensationDroplets() {
     () =>
       new THREE.MeshPhysicalMaterial({
         color: '#ffffff',
-        roughness: 0.03,
-        metalness: 0.06,
+        roughness: 0.02,
+        metalness: 0.08,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
+        clearcoatRoughness: 0.015,
         transparent: true,
-        opacity: 0.42,
-        envMapIntensity: 3.0,
+        opacity: 0.44,
+        envMapIntensity: 3.2,
         depthWrite: false,
       }),
     [],
@@ -99,7 +99,7 @@ function CondensationDroplets() {
     const rand = mulberry32(987654321);
     return Array.from({ length: DRIPPING_DROPS }, () => ({
       angle: rand() * Math.PI * 2,
-      y: HALF_H - 0.15 - rand() * (BODY_H - 0.5),
+      y: HALF_H - 0.14 - rand() * (BODY_H - 0.45),
       speed: 0.12 + rand() * 0.24,
       size: 0.022 + rand() * 0.02,
       phase: rand() * Math.PI * 2,
@@ -141,7 +141,7 @@ function CondensationDroplets() {
       const d = drips[i];
       if (!d) continue;
 
-      const pulse = 0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(t * 0.9 + d.phase)), 2);
+      const pulse = 0.32 + 0.68 * Math.pow(Math.max(0, Math.sin(t * 0.95 + d.phase)), 2);
       d.y -= d.speed * pulse * dt;
 
       if (d.y < -HALF_H + 0.08) {
@@ -150,7 +150,7 @@ function CondensationDroplets() {
       }
 
       const wobbleAngle = d.angle + Math.sin(d.y * 9 + d.phase) * 0.012;
-      const stretch = 1.45 + pulse * 0.55;
+      const stretch = 1.48 + pulse * 0.56;
       const dist = R + d.size * 0.18;
 
       dummy.position.set(Math.sin(wobbleAngle) * dist, d.y, Math.cos(wobbleAngle) * dist);
@@ -187,7 +187,6 @@ function CanModel({ frontSrc, backSrc, preloadSrcs, rotY, pointerX }: Can3DProps
     () => (backSrc ? textureCache.get(backSrc) ?? null : null),
   );
 
-  // Preload semua varian di background agar switch instan tanpa berkedip
   useEffect(() => {
     if (!preloadSrcs?.length) return;
     for (const url of preloadSrcs) {
@@ -197,7 +196,6 @@ function CanModel({ frontSrc, backSrc, preloadSrcs, rotY, pointerX }: Can3DProps
     }
   }, [preloadSrcs]);
 
-  // Update tekstur tanpa menyembunyikan kaleng (tekstur lama tetap tampil sampai yang baru siap)
   useEffect(() => {
     let active = true;
     if (frontSrc) {
@@ -254,22 +252,22 @@ function CanModel({ frontSrc, backSrc, preloadSrcs, rotY, pointerX }: Can3DProps
     return new THREE.LatheGeometry(pts, 80);
   }, []);
 
-  const brushedAluminum = useMemo(
+  const chromeMat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: '#f2f1ed',
-        metalness: 0.92,
-        roughness: 0.17,
-        envMapIntensity: 1.55,
+        color: '#e8e8e6',
+        metalness: 0.94,
+        roughness: 0.15,
+        envMapIntensity: 1.65,
       }),
     [],
   );
 
-  const rimAluminum = useMemo(
+  const rimMat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: '#dad9d5',
-        metalness: 0.88,
+        color: '#c2c2bf',
+        metalness: 0.9,
         roughness: 0.25,
         envMapIntensity: 1.35,
       }),
@@ -280,30 +278,32 @@ function CanModel({ frontSrc, backSrc, preloadSrcs, rotY, pointerX }: Can3DProps
     return () => {
       topGeo.dispose();
       bottomGeo.dispose();
-      brushedAluminum.dispose();
-      rimAluminum.dispose();
+      chromeMat.dispose();
+      rimMat.dispose();
     };
-  }, [topGeo, bottomGeo, brushedAluminum, rimAluminum]);
+  }, [topGeo, bottomGeo, chromeMat, rimMat]);
 
   useFrame((state, delta) => {
     if (!group.current) return;
 
     const dt = Math.min(1, delta * 8);
+    const t = state.clock.elapsedTime;
     group.current.rotation.y = -THREE.MathUtils.degToRad(rotY.get());
 
     const px = pointerX ? pointerX.get() - 0.5 : 0;
+    // Posisi lurus gagah dengan sedikit tilt halus mengikuti sentuhan/cursor
     group.current.rotation.x = THREE.MathUtils.lerp(
       group.current.rotation.x,
-      0.045 + px * 0.05,
+      0.035 + px * 0.05 + Math.sin(t * 0.9) * 0.012,
       dt,
     );
     group.current.rotation.z = THREE.MathUtils.lerp(
       group.current.rotation.z,
-      px * 0.04,
+      px * 0.045 + Math.cos(t * 0.7) * 0.01,
       dt,
     );
 
-    group.current.position.y = Math.sin(state.clock.elapsedTime * 1.4) * 0.032;
+    group.current.position.y = Math.sin(t * 1.35) * 0.035;
   });
 
   const lidY = HALF_H + 0.382;
@@ -314,12 +314,12 @@ function CanModel({ frontSrc, backSrc, preloadSrcs, rotY, pointerX }: Can3DProps
         <cylinderGeometry args={[R, R, BODY_H, 80, 1, true, -Math.PI / 2, Math.PI]} />
         <meshPhysicalMaterial
           map={frontMap}
-          color={frontMap ? '#ffffff' : '#2a2a2a'}
-          roughness={0.22}
-          metalness={0.16}
-          clearcoat={0.95}
-          clearcoatRoughness={0.11}
-          envMapIntensity={1.05}
+          color={frontMap ? '#ffffff' : '#1f1f1f'}
+          roughness={0.2}
+          metalness={0.2}
+          clearcoat={1.0}
+          clearcoatRoughness={0.09}
+          envMapIntensity={1.2}
         />
       </mesh>
 
@@ -327,34 +327,34 @@ function CanModel({ frontSrc, backSrc, preloadSrcs, rotY, pointerX }: Can3DProps
         <cylinderGeometry args={[R, R, BODY_H, 80, 1, true, Math.PI / 2, Math.PI]} />
         <meshPhysicalMaterial
           map={backMap}
-          color={backMap ? '#ffffff' : '#2a2a2a'}
-          roughness={0.22}
-          metalness={0.16}
-          clearcoat={0.95}
-          clearcoatRoughness={0.11}
-          envMapIntensity={1.05}
+          color={backMap ? '#ffffff' : '#1f1f1f'}
+          roughness={0.2}
+          metalness={0.2}
+          clearcoat={1.0}
+          clearcoatRoughness={0.09}
+          envMapIntensity={1.2}
         />
       </mesh>
 
       <CondensationDroplets />
 
-      <mesh geometry={topGeo} material={brushedAluminum} />
-      <mesh geometry={bottomGeo} material={brushedAluminum} />
+      <mesh geometry={topGeo} material={chromeMat} />
+      <mesh geometry={bottomGeo} material={chromeMat} />
 
-      <mesh position={[0, lidY, 0]} rotation={[-Math.PI / 2, 0, 0]} material={rimAluminum}>
+      <mesh position={[0, lidY, 0]} rotation={[-Math.PI / 2, 0, 0]} material={rimMat}>
         <ringGeometry args={[0.56, 0.625, 64]} />
       </mesh>
-      <mesh position={[0, lidY + 0.004, -0.22]} rotation={[-Math.PI / 2, 0, 0]} material={rimAluminum}>
+      <mesh position={[0, lidY + 0.004, -0.22]} rotation={[-Math.PI / 2, 0, 0]} material={rimMat}>
         <circleGeometry args={[0.17, 32]} />
       </mesh>
-      <mesh position={[0, lidY + 0.015, 0.02]} material={brushedAluminum}>
+      <mesh position={[0, lidY + 0.015, 0.02]} material={chromeMat}>
         <cylinderGeometry args={[0.045, 0.055, 0.03, 24]} />
       </mesh>
       <group position={[0, lidY + 0.022, 0.14]}>
-        <mesh rotation={[Math.PI / 2, 0, 0]} material={brushedAluminum}>
+        <mesh rotation={[Math.PI / 2, 0, 0]} material={chromeMat}>
           <torusGeometry args={[0.11, 0.022, 16, 36]} />
         </mesh>
-        <mesh position={[0, 0, -0.11]} material={brushedAluminum}>
+        <mesh position={[0, 0, -0.11]} material={chromeMat}>
           <boxGeometry args={[0.15, 0.022, 0.18]} />
         </mesh>
       </group>
@@ -367,31 +367,31 @@ export default function Can3D(props: Can3DProps) {
     <div className="h-full w-full">
       <Canvas
         dpr={[1, 2]}
-        camera={{ position: [0, 0.18, 6.2], fov: 32 }}
+        camera={{ position: [0, 0.08, 6.45], fov: 32 }}
         gl={{
           alpha: true,
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.15,
+          toneMappingExposure: 1.08,
           outputColorSpace: THREE.SRGBColorSpace,
         }}
         style={{ background: 'transparent', width: '100%', height: '100%' }}
       >
-        <ambientLight intensity={0.45} />
-        <directionalLight position={[5, 8, 6]} intensity={2.2} color="#fffcf5" />
-        <directionalLight position={[-6, 3, 4]} intensity={1.1} color="#ffdfb8" />
-        <directionalLight position={[0, -5, 4]} intensity={1.3} color="#ffffff" />
-        <directionalLight position={[0, -3, -6]} intensity={0.9} color="#fff4e6" />
+        <ambientLight intensity={0.2} />
+        <directionalLight position={[5.5, 7, 5]} intensity={2.5} color="#ffffff" />
+        <directionalLight position={[-6.5, 2, 3]} intensity={1.15} color="#ffdcb5" />
+        <directionalLight position={[0, -4.5, 3.5]} intensity={1.1} color="#f5f5f5" />
+        <directionalLight position={[-2.5, 3, -6]} intensity={1.5} color="#e6f2ff" />
 
         <Environment resolution={256} frames={1}>
-          <Lightformer form="rect" intensity={4.5} color="#ffffff" scale={[1.4, 11, 1]} position={[3.6, 1.5, 4.2]} target={[0, 0, 0]} />
-          <Lightformer form="rect" intensity={2.8} color="#fff0dc" scale={[2.4, 9, 1]} position={[-4.2, 1, 3.2]} target={[0, 0, 0]} />
-          <Lightformer form="rect" intensity={3.6} color="#e8f3ff" scale={[1.0, 10, 1]} position={[-3.2, 2, -4.5]} target={[0, 0, 0]} />
-          <Lightformer form="ring" intensity={2.8} color="#ffffff" scale={6.5} position={[0, 6.5, 0]} rotation={[Math.PI / 2, 0, 0]} />
-          <Lightformer form="rect" intensity={3.2} color="#f5f3ef" scale={[12, 12, 1]} position={[0, -5.2, 1.5]} rotation={[-Math.PI / 2, 0, 0]} />
-          <Lightformer form="rect" intensity={2.6} color="#ffffff" scale={[8, 4, 1]} position={[0, -3.2, 4.2]} target={[0, -1.5, 0]} />
-          <Lightformer form="rect" intensity={2.2} color="#ffffff" scale={[4.5, 10, 1]} position={[0, 0, -5.5]} target={[0, 0, 0]} />
+          <Lightformer form="rect" intensity={6.2} color="#ffffff" scale={[0.85, 12, 1]} position={[3.3, 1, 4.0]} target={[0, 0, 0]} />
+          <Lightformer form="rect" intensity={4.5} color="#f0f6ff" scale={[0.6, 11, 1]} position={[-4.2, 1.5, 2.2]} target={[0, 0, 0]} />
+          <Lightformer form="rect" intensity={0.05} color="#09090b" scale={[2.5, 12, 1]} position={[5.5, 0, -0.5]} target={[0, 0, 0]} />
+          <Lightformer form="rect" intensity={0.05} color="#09090b" scale={[2.5, 12, 1]} position={[-5.5, 0, -1.0]} target={[0, 0, 0]} />
+          <Lightformer form="ring" intensity={3.2} color="#ffffff" scale={5.8} position={[0, 6.5, 0]} rotation={[Math.PI / 2, 0, 0]} />
+          <Lightformer form="rect" intensity={2.2} color="#e8e8e6" scale={[8, 8, 1]} position={[0, -4.8, 2.5]} rotation={[-Math.PI / 2.2, 0, 0]} />
+          <Lightformer form="rect" intensity={3.0} color="#ffffff" scale={[1.2, 11, 1]} position={[1.5, 1, -5.2]} target={[0, 0, 0]} />
         </Environment>
 
         <CanModel {...props} />
