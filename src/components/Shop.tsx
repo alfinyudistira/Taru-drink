@@ -254,6 +254,34 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
         ? `Kirim ke: ${form.street}, ${form.city} ${form.postalCode}`
         : 'Ambil sendiri',
     ];
+    // Simpan ke database tanpa ditunggu, supaya WhatsApp tidak diblokir browser.
+    void fetch(`${BRAND.supabaseUrl}/rest/v1/taru_orders`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        apikey: BRAND.supabaseKey,
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify({
+        customer_name: form.name.trim().slice(0, 80),
+        customer_phone: form.phone.trim().slice(0, 20),
+        address:
+          mode === 'delivery'
+            ? `${form.street}, ${form.city} ${form.postalCode}`.slice(0, 300)
+            : null,
+        items: cart.items.map((i) => ({
+          name: getVariantById(i.variantId)?.name ?? i.variantId,
+          qty: i.qty,
+          note: formatCustomizationSummary(i.customization),
+        })),
+        total,
+      }),
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+      })
+      .catch(() => setToast('Pesanan belum tersimpan di database, kirim lewat WhatsApp ya'));
     window.open(
       `https://wa.me/${BRAND.waNumber}?text=${encodeURIComponent(lines.join('\n'))}`,
       '_blank',
@@ -375,7 +403,7 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
         )}
         {BRAND.demo && (
           <p className="text-xs opacity-75">
-            Simulasi: tidak ada pembayaran otomatis. Data hanya tersimpan di browser ini.
+            Demo: tidak ada pembayaran. Pesanan via WhatsApp disimpan ke database toko, jadi jangan isi data asli.
           </p>
         )}
         {!hasStorage() && (
