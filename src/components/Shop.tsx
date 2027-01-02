@@ -24,6 +24,7 @@ import {
   type PaymentMethod,
 } from '../types/domain';
 import { rp } from './Shared';
+import { BRAND } from '../config';
 import { hasStorage } from '../services/storage';
 import { Club, Stock } from './Club';
 import { loadCustomer, moveStock, REWARDS, shortage } from '../services/club';
@@ -33,7 +34,7 @@ import { loadCustomer, moveStock, REWARDS, shortage } from '../services/club';
    ============================================================ */
 export type ShopTab = 'cart' | 'orders' | 'club' | 'stock';
 
-const SHIPPING = 10000;
+const SHIPPING = BRAND.shipping;
 const POINT_VALUE_RP = 100;
 
 const STATUS: Record<OrderStatus, string> = {
@@ -233,6 +234,33 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
     setToast(`Pesanan simulasi ${res.value.id} dibuat`);
   };
 
+  const orderViaWhatsApp = (formEl: HTMLFormElement | null) => {
+    if (!formEl?.reportValidity()) return;
+    // Poin & hadiah tidak dihitung: belum bisa diverifikasi lewat chat.
+    const { total } = calculateCartTotals(cart.items, {
+      promoCode: promo,
+      shippingFee: mode === 'delivery' ? SHIPPING : 0,
+    });
+    const lines = [
+      `Halo ${BRAND.name}, saya mau pesan:`,
+      ...cart.items.map(
+        (i) =>
+          `- ${i.qty}x ${getVariantById(i.variantId)?.name ?? i.variantId} (${formatCustomizationSummary(i.customization)})`,
+      ),
+      `Total: ${rp(total)}`,
+      `Nama: ${form.name.trim()}`,
+      `Telepon: ${form.phone.trim()}`,
+      mode === 'delivery'
+        ? `Kirim ke: ${form.street}, ${form.city} ${form.postalCode}`
+        : 'Ambil sendiri',
+    ];
+    window.open(
+      `https://wa.me/${BRAND.waNumber}?text=${encodeURIComponent(lines.join('\n'))}`,
+      '_blank',
+      'noopener',
+    );
+  };
+
   const last = findById(lastId);
   const allOrders = useMemo(() => [...active, ...history], [active, history]);
 
@@ -345,9 +373,11 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
             {toast}
           </p>
         )}
-        <p className="text-xs opacity-75">
-          Simulasi: tidak ada pembayaran atau pengiriman. Data hanya tersimpan di browser ini.
-        </p>
+        {BRAND.demo && (
+          <p className="text-xs opacity-75">
+            Simulasi: tidak ada pembayaran otomatis. Data hanya tersimpan di browser ini.
+          </p>
+        )}
         {!hasStorage() && (
           <p className="text-sm font-semibold">
             Penyimpanan browser diblokir: data tidak akan tersimpan.
@@ -563,7 +593,14 @@ export function Shop({ tab, setTab, close, cart, add, setQty, toast, setToast }:
                   )}
                 </div>
 
-                <button type="submit" className="cta w-full">
+                <button
+                  type="button"
+                  className="cta w-full"
+                  onClick={(e) => orderViaWhatsApp(e.currentTarget.form)}
+                >
+                  Pesan via WhatsApp
+                </button>
+                <button type="submit" className="chip w-full">
                   Buat pesanan · {rp(due)}
                 </button>
               </form>
