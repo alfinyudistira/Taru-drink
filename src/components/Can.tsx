@@ -320,7 +320,7 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
           className="relative h-full w-full"
           style={reduce ? undefined : { scale: liftScale }}
         >
-          {!reduce && <CanSpin id={activeVariant.id} rotY={rotY} />}
+          {!reduce && <CanSpin id={activeVariant?.id ?? 'kala'} rotY={rotY} />}
 
           {/* Reduced-motion fallback: 2D image */}
           {reduce && (
