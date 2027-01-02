@@ -9,5 +9,8 @@
 6. `src/services/cart.ts`: kode promo (hapus/ganti yang contoh).
 7. Cek: `npm run build`.
 
+## Admin
+Buka `/admin.html`, login dengan user Supabase. Untuk klien baru: ganti URL dan key di `src/config.ts` **dan** `public/admin.html`.
+
 ## Belum termasuk
-Admin, database bersama, dan pembayaran otomatis. Pesanan dikonfirmasi manual lewat WhatsApp.
+Pembayaran otomatis. Pesanan dikonfirmasi manual.
