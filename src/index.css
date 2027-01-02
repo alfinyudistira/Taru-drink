@@ -943,3 +943,16 @@
     display: none !important;
   }
 }
+
+/* Bahan di katalog mengikuti kursor (mouse saja) */
+.par {
+  --d: 22px;
+  translate: calc(var(--mx, 0) * var(--d)) calc(var(--my, 0) * var(--d));
+  transition: translate 0.35s ease-out;
+}
+.par-back {
+  --d: -14px; /* arah berlawanan supaya terasa berlapis */
+}
+@media (prefers-reduced-motion: reduce) {
+  .par { translate: none; }
+}
