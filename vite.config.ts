@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
   const isSingle = mode === 'single' || Boolean(process.env.SINGLE);
 
   return {
-  base: '/Taru-drink/',
+  base: process.env.VERCEL ? '/' : '/Taru-drink/',
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
