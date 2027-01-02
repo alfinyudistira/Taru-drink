@@ -307,6 +307,18 @@ const visibleVariants = variantsWithStock.filter(({ variant }) => {
                   }`}
                   style={{ background: x.bg, color: x.ink }}
                   onPointerEnter={() => prefetchCan(x.id)}
+                  onPointerMove={(e) => {
+                    if (e.pointerType !== 'mouse') return;
+                    const el = e.currentTarget;
+                    const r = el.getBoundingClientRect();
+                    // -1 .. 1 dari tengah kartu
+                    el.style.setProperty('--mx', String(((e.clientX - r.left) / r.width) * 2 - 1));
+                    el.style.setProperty('--my', String(((e.clientY - r.top) / r.height) * 2 - 1));
+                  }}
+                  onPointerLeave={(e) => {
+                    e.currentTarget.style.removeProperty('--mx');
+                    e.currentTarget.style.removeProperty('--my');
+                  }}
                 >
                   <div className="flex items-start justify-between">
                     <h3 className="display text-6xl" style={{ color: x.accent }}>
@@ -343,13 +355,13 @@ const visibleVariants = variantsWithStock.filter(({ variant }) => {
                     />
                     <span
                       aria-hidden="true"
-                      className="absolute left-2 top-6 w-20 -rotate-12 transition-transform duration-500 group-hover:-translate-y-3"
+                      className="absolute left-2 top-6 w-20 -rotate-12 par"
                     >
                       <Bit id={x.id} index={0} lazy />
                     </span>
                     <span
                       aria-hidden="true"
-                      className="absolute bottom-4 right-3 w-16 rotate-12 transition-transform duration-500 group-hover:translate-y-2"
+                      className="absolute bottom-4 right-3 w-16 rotate-12 par par-back"
                     >
                       <Bit id={x.id} index={1} lazy />
                     </span>
