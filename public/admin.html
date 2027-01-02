@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin pesanan</title>
+<style>
+  :root{color-scheme:light dark}
+  body{font:15px system-ui,sans-serif;max-width:560px;margin:auto;padding:16px}
+  input,select,button{font:inherit;padding:10px;margin:4px 0;width:100%;box-sizing:border-box}
+  article{border:1px solid #8886;border-radius:12px;padding:12px;margin:10px 0}
+  p{margin:4px 0}
+</style>
+</head>
+<body>
+<h1>Pesanan</h1>
+<form id="login">
+  <input id="email" type="email" placeholder="Email admin" required>
+  <input id="pass" type="password" placeholder="Password" required>
+  <button>Masuk</button>
+</form>
+<button id="reload" hidden>Muat ulang</button>
+<p id="msg"></p>
+<div id="list"></div>
+<script>
+const URL_ = 'https://wlzmrcfqxeodjgfiugcv.supabase.co';
+const KEY = 'sb_publishable_pF7tQkkH94cS9FEd7bkyXA_gaVz8YBk';
+const $ = id => document.getElementById(id);
+let token = '';
+
+async function api(path, options = {}) {
+  const res = await fetch(URL_ + path, {
+    ...options,
+    headers: { apikey: KEY, 'Content-Type': 'application/json',
+      ...(token && { Authorization: 'Bearer ' + token }), ...options.headers }
+  });
+  if (!res.ok) throw new Error('Gagal (' + res.status + ')');
+  return res.status === 204 ? null : res.json();
+}
+
+// textContent dipakai supaya isi dari pengunjung tidak dijalankan sebagai kode
+function el(tag, text) { const e = document.createElement(tag); e.textContent = text; return e; }
+
+async function load() {
+  $('msg').textContent = 'Memuat…';
+  try {
+    const rows = await api('/rest/v1/taru_orders?select=*&order=created_at.desc&limit=100');
+    $('list').replaceChildren(...rows.map(o => {
+      const card = el('article', '');
+      card.append(
+        el('b', o.customer_name + ' · ' + o.customer_phone),
+        el('p', new Date(o.created_at).toLocaleString('id-ID')),
+        ...(Array.isArray(o.items) ? o.items : []).map(i => el('p', i.qty + 'x ' + i.name + ' (' + i.note + ')')),
+        el('p', o.address || 'Ambil sendiri'),
+        el('b', 'Rp ' + Number(o.total).toLocaleString('id-ID'))
+      );
+      const select = el('select', '');
+      [['pending','Menunggu'],['confirmed','Dikonfirmasi'],['done','Selesai'],['cancelled','Batal']]
+        .forEach(([v, t]) => select.add(new Option(t, v, false, v === o.status)));
+      select.onchange = async () => {
+        try {
+          await api('/rest/v1/taru_orders?id=eq.' + o.id, { method: 'PATCH',
+            headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: select.value }) });
+          $('msg').textContent = 'Status disimpan';
+        } catch (e) { $('msg').textContent = e.message; load(); }
+      };
+      card.append(select);
+      return card;
+    }));
+    $('msg').textContent = rows.length ? '' : 'Belum ada pesanan.';
+  } catch (e) { $('msg').textContent = e.message + '. Coba muat ulang atau login lagi.'; }
+}
+
+$('login').onsubmit = async event => {
+  event.preventDefault();
+  try {
+    const data = await api('/auth/v1/token?grant_type=password', { method: 'POST',
+      body: JSON.stringify({ email: $('email').value, password: $('pass').value }) });
+    token = data.access_token;
+    $('login').hidden = true; $('reload').hidden = false;
+    load();
+  } catch (e) { $('msg').textContent = 'Login gagal. Cek email dan password.'; }
+};
+$('reload').onclick = load;
+</script>
+</body>
+</html>
