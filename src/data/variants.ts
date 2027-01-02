@@ -1,3 +1,5 @@
+import { BRAND } from '../config';
+
 export type VariantId = 'kala' | 'rimba' | 'bara';
 
 export type VariantCategory =
@@ -50,9 +52,9 @@ const s = (
 ];
 
 export const PRICE = {
-  can: 28000,
-  box: 79000,
-} as const;
+  can: BRAND.priceCan,
+  box: BRAND.priceBox,
+};
 
 export const variants: Variant[] = [
   {
