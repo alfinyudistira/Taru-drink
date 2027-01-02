@@ -325,6 +325,7 @@ export const Can = forwardRef<HTMLDivElement, CanProps>(
             <Can3D
               frontSrc={frontSrc}
               backSrc={backSrc}
+              preloadSrcs={variants.flatMap((v) => [canSrc(v.id, false), canSrc(v.id, true)]).filter((s): s is string => Boolean(s))}
               rotY={rotY}
               pointerX={pointerX}
             />

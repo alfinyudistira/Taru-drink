@@ -1,24 +1,59 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Environment, Lightformer, useTexture } from '@react-three/drei';
+import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 import type { MotionValue } from 'framer-motion';
 
 export interface Can3DProps {
   frontSrc?: string;
   backSrc?: string;
+  preloadSrcs?: string[];
   rotY: MotionValue<number>;
   pointerX?: MotionValue<number>;
 }
-
-const FALLBACK_TEX =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 const R = 0.88;
 const BODY_H = 2.88;
 const HALF_H = BODY_H / 2;
 const STATIC_DROPLETS = 220;
 const DRIPPING_DROPS = 24;
+
+// Cache global tekstur yang sudah dipotong supaya tidak pernah hilang/reload saat pindah varian
+const textureCache = new Map<string, THREE.Texture>();
+const loader = new THREE.TextureLoader();
+
+function setupCroppedTexture(raw: THREE.Texture) {
+  const t = raw.clone();
+  t.needsUpdate = true;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.ClampToEdgeWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = 8;
+  t.repeat.set(0.864, 0.70);
+  t.offset.set(0.068, 0.105);
+  return t;
+}
+
+function loadCropped(url: string, onDone: (tex: THREE.Texture) => void) {
+  const cached = textureCache.get(url);
+  if (cached) {
+    onDone(cached);
+    return;
+  }
+  loader.load(
+    url,
+    (raw) => {
+      const processed = setupCroppedTexture(raw);
+      raw.dispose();
+      textureCache.set(url, processed);
+      onDone(processed);
+    },
+    undefined,
+    () => {
+      /* abaikan jika gagal */
+    },
+  );
+}
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -31,25 +66,12 @@ function mulberry32(seed: number) {
   };
 }
 
-function cropBody(tex: THREE.Texture) {
-  const t = tex.clone();
-  t.needsUpdate = true;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.ClampToEdgeWrapping;
-  t.wrapT = THREE.ClampToEdgeWrapping;
-  t.anisotropy = 8;
-  t.repeat.set(0.864, 0.70);
-  t.offset.set(0.068, 0.105);
-  return t;
-}
-
 interface DripState {
   angle: number;
   y: number;
   speed: number;
   size: number;
   phase: number;
-  delay: number;
 }
 
 function CondensationDroplets() {
@@ -81,7 +103,6 @@ function CondensationDroplets() {
       speed: 0.12 + rand() * 0.24,
       size: 0.022 + rand() * 0.02,
       phase: rand() * Math.PI * 2,
-      delay: rand() * 2.5,
     }));
   }, []);
 
@@ -120,7 +141,6 @@ function CondensationDroplets() {
       const d = drips[i];
       if (!d) continue;
 
-      // Gerakan meluncur alami (kadang melambat, lalu agak cepat)
       const pulse = 0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(t * 0.9 + d.phase)), 2);
       d.y -= d.speed * pulse * dt;
 
@@ -129,7 +149,6 @@ function CondensationDroplets() {
         d.angle = (d.angle + 1.37) % (Math.PI * 2);
       }
 
-      // Sedikit goyangan saat air menuruni kaleng
       const wobbleAngle = d.angle + Math.sin(d.y * 9 + d.phase) * 0.012;
       const stretch = 1.45 + pulse * 0.55;
       const dist = R + d.size * 0.18;
@@ -159,27 +178,49 @@ function CondensationDroplets() {
   );
 }
 
-function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
+function CanModel({ frontSrc, backSrc, preloadSrcs, rotY, pointerX }: Can3DProps) {
   const group = useRef<THREE.Group>(null);
-  const textures = useTexture([frontSrc || FALLBACK_TEX, backSrc || FALLBACK_TEX]);
+  const [frontMap, setFrontMap] = useState<THREE.Texture | null>(
+    () => (frontSrc ? textureCache.get(frontSrc) ?? null : null),
+  );
+  const [backMap, setBackMap] = useState<THREE.Texture | null>(
+    () => (backSrc ? textureCache.get(backSrc) ?? null : null),
+  );
 
-  const frontTex = textures[0];
-  const backTex = textures[1];
+  // Preload semua varian di background agar switch instan tanpa berkedip
+  useEffect(() => {
+    if (!preloadSrcs?.length) return;
+    for (const url of preloadSrcs) {
+      if (url && !textureCache.has(url)) {
+        loadCropped(url, () => {});
+      }
+    }
+  }, [preloadSrcs]);
 
-  const maps = useMemo(() => {
-    if (!frontTex || !backTex) return null;
-    return {
-      front: cropBody(frontTex),
-      back: cropBody(backTex),
+  // Update tekstur tanpa menyembunyikan kaleng (tekstur lama tetap tampil sampai yang baru siap)
+  useEffect(() => {
+    let active = true;
+    if (frontSrc) {
+      loadCropped(frontSrc, (tex) => {
+        if (active) setFrontMap(tex);
+      });
+    }
+    return () => {
+      active = false;
     };
-  }, [frontTex, backTex]);
+  }, [frontSrc]);
 
   useEffect(() => {
+    let active = true;
+    if (backSrc) {
+      loadCropped(backSrc, (tex) => {
+        if (active) setBackMap(tex);
+      });
+    }
     return () => {
-      maps?.front.dispose();
-      maps?.back.dispose();
+      active = false;
     };
-  }, [maps]);
+  }, [backSrc]);
 
   const topGeo = useMemo(() => {
     const pts = [
@@ -253,7 +294,7 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
     const px = pointerX ? pointerX.get() - 0.5 : 0;
     group.current.rotation.x = THREE.MathUtils.lerp(
       group.current.rotation.x,
-      0.08 + px * 0.05,
+      0.045 + px * 0.05,
       dt,
     );
     group.current.rotation.z = THREE.MathUtils.lerp(
@@ -265,8 +306,6 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
     group.current.position.y = Math.sin(state.clock.elapsedTime * 1.4) * 0.032;
   });
 
-  if (!maps) return null;
-
   const lidY = HALF_H + 0.382;
 
   return (
@@ -274,7 +313,8 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
       <mesh>
         <cylinderGeometry args={[R, R, BODY_H, 80, 1, true, -Math.PI / 2, Math.PI]} />
         <meshPhysicalMaterial
-          map={maps.front}
+          map={frontMap}
+          color={frontMap ? '#ffffff' : '#2a2a2a'}
           roughness={0.22}
           metalness={0.16}
           clearcoat={0.95}
@@ -286,7 +326,8 @@ function CanModel({ frontSrc, backSrc, rotY, pointerX }: Can3DProps) {
       <mesh>
         <cylinderGeometry args={[R, R, BODY_H, 80, 1, true, Math.PI / 2, Math.PI]} />
         <meshPhysicalMaterial
-          map={maps.back}
+          map={backMap}
+          color={backMap ? '#ffffff' : '#2a2a2a'}
           roughness={0.22}
           metalness={0.16}
           clearcoat={0.95}
@@ -326,7 +367,7 @@ export default function Can3D(props: Can3DProps) {
     <div className="h-full w-full">
       <Canvas
         dpr={[1, 2]}
-        camera={{ position: [0, 0.35, 6.2], fov: 32 }}
+        camera={{ position: [0, 0.18, 6.2], fov: 32 }}
         gl={{
           alpha: true,
           antialias: true,
@@ -344,22 +385,16 @@ export default function Can3D(props: Can3DProps) {
         <directionalLight position={[0, -3, -6]} intensity={0.9} color="#fff4e6" />
 
         <Environment resolution={256} frames={1}>
-          {/* Strip cahaya utama */}
           <Lightformer form="rect" intensity={4.5} color="#ffffff" scale={[1.4, 11, 1]} position={[3.6, 1.5, 4.2]} target={[0, 0, 0]} />
           <Lightformer form="rect" intensity={2.8} color="#fff0dc" scale={[2.4, 9, 1]} position={[-4.2, 1, 3.2]} target={[0, 0, 0]} />
           <Lightformer form="rect" intensity={3.6} color="#e8f3ff" scale={[1.0, 10, 1]} position={[-3.2, 2, -4.5]} target={[0, 0, 0]} />
-          {/* Softbox atas */}
           <Lightformer form="ring" intensity={2.8} color="#ffffff" scale={6.5} position={[0, 6.5, 0]} rotation={[Math.PI / 2, 0, 0]} />
-          {/* Pantulan lantai supaya dasar kaleng TIDAK hitam */}
           <Lightformer form="rect" intensity={3.2} color="#f5f3ef" scale={[12, 12, 1]} position={[0, -5.2, 1.5]} rotation={[-Math.PI / 2, 0, 0]} />
           <Lightformer form="rect" intensity={2.6} color="#ffffff" scale={[8, 4, 1]} position={[0, -3.2, 4.2]} target={[0, -1.5, 0]} />
-          {/* Refleksi belakang */}
           <Lightformer form="rect" intensity={2.2} color="#ffffff" scale={[4.5, 10, 1]} position={[0, 0, -5.5]} target={[0, 0, 0]} />
         </Environment>
 
-        <Suspense fallback={null}>
-          <CanModel {...props} />
-        </Suspense>
+        <CanModel {...props} />
       </Canvas>
     </div>
   );
