@@ -1,3 +1,4 @@
+import { BRAND } from './config';
 import {
   useCallback,
   useEffect,
@@ -1205,7 +1206,7 @@ for (const variant of variants) {
           </button>
           <p className="micro opacity-85">
             {formatIDR(PRICE.can)} / kaleng · 3 kaleng {formatIDR(PRICE.box)} ·
-            Harga Konsep
+            {BRAND.demo ? 'Harga Konsep' : 'Harga resmi'}
             {box.length > 0 && ` · Kotakmu ${formatIDR(boxTotal(box.length))}`}
           </p>
         </section>
