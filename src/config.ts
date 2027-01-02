@@ -7,5 +7,8 @@ export const BRAND = {
   priceCan: 28000,
   priceBox: 79000, // harga paket 3 kaleng
   shipping: 10000,
+  // Aman ditaruh di web (dilindungi RLS). JANGAN isi dengan secret/service_role key.
+  supabaseUrl: 'https://wlzmrcfqxeodjgfiugcv.supabase.co',
+  supabaseKey: 'sb_publishable_pF7tQkkH94cS9FEd7bkyXA_gaVz8YBk',
   demo: true, // false = sembunyikan label "konsep/simulasi"
 };
